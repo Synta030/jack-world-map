@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<title>世界地圖探險家 🌍</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --bg:#05101f;--ocean:#071428;--card:rgba(8,20,42,.97);
+  --border:rgba(100,200,255,.18);--text:#e8f4ff;--muted:#7aadcc;
+  --gold:#ffd700;--teal:#00e5cc;
+  --font:'Nunito','Noto Sans TC',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);font-family:var(--font);color:var(--text);min-height:100vh;}
+
+.header{text-align:center;padding:18px 16px 4px;position:relative;}
+.header h1{font-size:clamp(1.3rem,5vw,2.2rem);font-weight:900;
+  background:linear-gradient(120deg,var(--teal) 0%,#60b4ff 40%,#ff6bb3 80%,var(--gold) 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+.header p{color:var(--muted);font-size:.82rem;margin-top:4px;}
+
+/* ── Filter buttons ─────────────────────────────── */
+.top-bar{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;
+  padding:8px 12px 4px;position:relative;}
+.fbtn{
+  display:inline-flex;align-items:center;justify-content:center;
+  text-decoration:none;
+  padding:8px 14px;min-height:40px;
+  border-radius:20px;
+  border:1.5px solid var(--border);
+  background:rgba(255,255,255,.06);
+  color:var(--muted);
+  font-family:var(--font);font-size:.78rem;font-weight:700;
+  line-height:1;
+  cursor:pointer;
+  -webkit-appearance:none;
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+  user-select:none;-webkit-user-select:none;
+  transition:all .15s;
+}
+.fbtn.on{background:rgba(0,229,204,.2);border-color:var(--teal);color:var(--teal);
+  box-shadow:0 0 14px rgba(0,229,204,.3);}
+.search-wrap{position:relative;display:flex;align-items:center;}
+.search-icon{position:absolute;left:10px;font-size:.8rem;pointer-events:none;}
+#search{padding:8px 12px 8px 28px;border-radius:20px;border:1.5px solid var(--border);
+  background:rgba(255,255,255,.06);color:var(--text);font-family:var(--font);
+  font-size:.78rem;outline:none;width:130px;min-height:40px;
+  -webkit-appearance:none;-webkit-tap-highlight-color:transparent;}
+#search:focus{border-color:var(--teal);}
+#search::placeholder{color:var(--muted);}
+
+/* ── Stats ── */
+#stats-bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;
+  padding:3px 12px;position:relative;}
+.stat-chip{background:rgba(255,255,255,.05);border-radius:20px;padding:2px 10px;
+  font-size:.7rem;color:var(--muted);}
+.stat-chip b{color:var(--text);}
+
+/* ── Map ── */
+.map-wrap{position:relative;width:100%;max-width:1200px;margin:4px auto;padding:0 12px;}
+#map-svg{width:100%;display:block;border-radius:16px;border:1px solid var(--border);
+  box-shadow:0 16px 48px rgba(0,0,0,.6);cursor:grab;
+  touch-action:pan-y pinch-zoom;-webkit-tap-highlight-color:transparent;
+  user-select:none;-webkit-user-select:none;}
+#map-svg:active{cursor:grabbing;}
+.country{cursor:pointer;stroke:rgba(0,0,0,.5);stroke-width:.4;
+  transition:opacity .25s,stroke .12s,filter .12s;
+  user-select:none;-webkit-user-select:none;}
+.country:hover{stroke:#fff;stroke-width:1.2;filter:brightness(1.3);}
+.country.sel{stroke:#fff;stroke-width:1.8;filter:brightness(1.5) drop-shadow(0 0 4px rgba(255,255,255,.4));}
+.country.dim{opacity:.1;filter:grayscale(70%);}
+.ctrl-row{position:absolute;bottom:12px;right:20px;display:flex;flex-direction:column;gap:5px;z-index:10;}
+.cbtn{width:32px;height:32px;background:rgba(8,20,42,.92);border:1px solid var(--border);
+  border-radius:8px;color:var(--text);font-size:1rem;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;}
+.cbtn:hover{background:rgba(0,229,204,.15);border-color:var(--teal);}
+#loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;background:var(--ocean);border-radius:16px;gap:10px;z-index:20;}
+.spin{width:34px;height:34px;border:3px solid rgba(0,229,204,.2);border-top-color:var(--teal);
+  border-radius:50%;animation:spin .8s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── Tooltip ── */
+#tt{position:fixed;background:var(--card);border:1.5px solid;border-radius:14px;
+  padding:12px 14px;pointer-events:none;z-index:1000;max-width:280px;display:none;
+  backdrop-filter:blur(16px);box-shadow:0 8px 32px rgba(0,0,0,.7);}
+.tc{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.06);
+  border-radius:8px;padding:5px 8px;}
+.ti{font-size:1.1rem;line-height:1;flex-shrink:0;}
+.tl{font-size:.6rem;color:var(--muted);}
+.tv{font-size:.78rem;font-weight:700;}
+
+/* ── Card ── */
+#card{max-width:1200px;margin:8px auto;padding:0 12px;display:none;
+  position:relative;animation:cin .22s ease;}
+@keyframes cin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+.ci{background:var(--card);border-radius:16px;border:1.5px solid;
+  padding:16px 18px;display:flex;gap:14px;flex-wrap:wrap;
+  box-shadow:0 8px 32px rgba(0,0,0,.5);}
+.cf{font-size:3rem;flex-shrink:0;padding-top:2px;}
+.cn{font-size:1.2rem;font-weight:900;margin-bottom:5px;}
+.csub{font-size:.78rem;font-weight:400;opacity:.5;margin-left:5px;}
+.cbadge{font-size:.65rem;background:rgba(255,255,255,.08);border-radius:5px;
+  padding:2px 7px;margin-left:5px;font-weight:700;}
+.cst{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:9px;font-size:.78rem;opacity:.85;}
+.facts{display:flex;flex-direction:column;gap:5px;}
+.fi{background:rgba(255,255,255,.05);border-radius:9px;padding:8px 12px;
+  font-size:.8rem;line-height:1.55;display:flex;gap:8px;align-items:flex-start;}
+.fic{flex-shrink:0;margin-top:2px;}
+.icons{display:flex;gap:8px;flex-shrink:0;}
+.ich{background:rgba(255,255,255,.06);border-radius:10px;padding:10px 12px;
+  text-align:center;min-width:58px;}
+.ich .ico{font-size:1.5rem;}
+.ich .ilb{font-size:.58rem;color:var(--muted);margin-top:2px;}
+.ich .inm{font-size:.7rem;font-weight:700;margin-top:2px;}
+.xbtn{background:none;border:none;color:var(--muted);font-size:1.2rem;cursor:pointer;
+  padding:4px 8px;border-radius:6px;align-self:flex-start;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;}
+
+/* ── Footer ── */
+.footer{text-align:center;padding:8px 12px 16px;color:var(--muted);font-size:.7rem;
+  position:relative;display:flex;align-items:center;justify-content:center;gap:12px;}
+.dlbtn{padding:6px 14px;border-radius:20px;background:rgba(0,229,204,.1);
+  border:1px solid var(--teal);color:var(--teal);font-family:var(--font);
+  font-size:.74rem;font-weight:700;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;}
+</style>
+</head>
+<body>
+<div aria-hidden="true" style="position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:
+    radial-gradient(1px 1px at 8% 12%,rgba(255,255,255,.5) 0%,transparent 100%),
+    radial-gradient(1px 1px at 22% 35%,rgba(255,255,255,.3) 0%,transparent 100%),
+    radial-gradient(1px 1px at 50% 8%,rgba(255,255,255,.4) 0%,transparent 100%),
+    radial-gradient(1px 1px at 73% 28%,rgba(255,255,255,.3) 0%,transparent 100%),
+    radial-gradient(1px 1px at 91% 55%,rgba(255,255,255,.45) 0%,transparent 100%),
+    radial-gradient(1px 1px at 15% 75%,rgba(255,255,255,.35) 0%,transparent 100%),
+    radial-gradient(1px 1px at 62% 82%,rgba(255,255,255,.25) 0%,transparent 100%),
+    radial-gradient(1px 1px at 83% 90%,rgba(255,255,255,.5) 0%,transparent 100%);">
+</div>
+
+<div id="mobile-banner" style="display:none;background:#1a3a2a;border:1px solid #00e5cc;
+  border-radius:10px;margin:10px 12px 0;padding:10px 14px;font-size:.82rem;
+  color:#e8f4ff;position:relative;text-align:center">
+  📱 在手機上使用時，建議先 
+  <a href="javascript:void(0)" onclick="dlHTML()" 
+     style="color:#00e5cc;font-weight:700;text-decoration:underline">下載 HTML 檔案</a>
+  後用 Safari 直接開啟，體驗更流暢！
+</div>
+<div class="header">
+  <h1>🌍 世界地圖探險家</h1>
+  <p>點擊國家查看知識 · 滾輪縮放 · 拖曳平移</p>
+</div>
+
+<div class="top-bar" id="top-bar">
+  <a class="fbtn on"  id="fb-all"      href="javascript:void(0)" onclick="setF(this,'all')">🌐 全部</a>
+  <a class="fbtn"     id="fb-Asia"     href="javascript:void(0)" onclick="setF(this,'Asia')">🏯 亞洲</a>
+  <a class="fbtn"     id="fb-Europe"   href="javascript:void(0)" onclick="setF(this,'Europe')">🏰 歐洲</a>
+  <a class="fbtn"     id="fb-Americas" href="javascript:void(0)" onclick="setF(this,'Americas')">🗽 美洲</a>
+  <a class="fbtn"     id="fb-Africa"   href="javascript:void(0)" onclick="setF(this,'Africa')">🌴 非洲</a>
+  <a class="fbtn"     id="fb-Oceania"  href="javascript:void(0)" onclick="setF(this,'Oceania')">🦘 大洋洲</a>
+  <div class="search-wrap">
+    <span class="search-icon">🔍</span>
+    <input id="search" type="text" placeholder="搜尋…" autocomplete="off" oninput="doSearch(this.value)"/>
+  </div>
+</div>
+
+<div id="stats-bar"></div>
+
+<div class="map-wrap">
+  <div style="position:relative">
+    <svg id="map-svg" viewBox="0 0 960 500"></svg>
+    <div id="loading"><div class="spin"></div><p style="color:var(--muted);font-size:.82rem">載入中…</p></div>
+    <div class="ctrl-row">
+      <a class="cbtn" href="javascript:void(0)" onclick="mzoom(1.5)">＋</a>
+      <a class="cbtn" href="javascript:void(0)" onclick="mzoom(1/1.5)">－</a>
+      <a class="cbtn" href="javascript:void(0)" onclick="mreset()">⊙</a>
+    </div>
+  </div>
+</div>
+
+<div id="card"></div>
+<div id="tt"></div>
+
+<div class="footer">
+  <span>Natural Earth · World Atlas</span>
+  <a class="dlbtn" href="javascript:void(0)" onclick="dlHTML()">⬇ 下載 HTML</a>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+// DATA (country info, palette, ID maps)
+// ═══════════════════════════════════════════════════
+const CD = {
+  // ── ASIA ──────────────────────────────────────────
+  CHN:{name:"中國",e:"China",cap:"北京",pop:"14.1億",flag:"🇨🇳",a:"🐼",an:"大熊貓",f:"🥟",fn:"餃子",cont:"Asia",
+    facts:["長城長達 21,196 公里，是地球上最長的人造建築，可以繞地球半圈！",
+           "中國發明了火藥、造紙術、印刷術和指南針，被稱為四大發明！",
+           "中國有 56 個民族，其中漢族人口最多，約佔總人口的 91%！",
+           "中國的大熊貓是全球最珍稀的動物之一，目前野生數量不足 2000 隻。"]},
+  IND:{name:"印度",e:"India",cap:"新德里",pop:"14.4億",flag:"🇮🇳",a:"🐘",an:"大象",f:"🍛",fn:"咖哩",cont:"Asia",
+    facts:["印度是世界人口最多的國家（2023年超越中國）！每次大選有超過 9 億人投票！",
+           "印度有 22 種官方語言，全國共有超過 1600 種語言和方言！",
+           "西洋棋、瑜伽、印度數字（阿拉伯數字）都起源於印度！",
+           "印度是全球最大的牛奶生產國，牛在印度被視為神聖動物。"]},
+  RUS:{name:"俄羅斯",e:"Russia",cap:"莫斯科",pop:"1.44億",flag:"🇷🇺",a:"🐻",an:"棕熊",f:"🥮",fn:"餡餅",cont:"Asia",
+    facts:["俄羅斯橫跨 11 個時區，從一端坐火車到另一端要 7 天！",
+           "貝加爾湖是世界最深的湖，深達 1,642 公尺，儲存全球 20% 的淡水！",
+           "俄羅斯的西伯利亞面積比整個美國還大！",
+           "俄羅斯是第一個把人送上太空的國家，1961年加加林飛上太空！"]},
+  JPN:{name:"日本",e:"Japan",cap:"東京",pop:"1.24億",flag:"🇯🇵",a:"🦊",an:"狐狸",f:"🍣",fn:"壽司",cont:"Asia",
+    facts:["日本有超過 6,800 個島嶼，富士山是休眠火山，上次噴發在 1707 年！",
+           "日本有世界最長壽的人口，平均壽命超過 84 歲！",
+           "日本的自動販賣機密度是全球最高的，平均每 23 人就有一台！",
+           "動漫（Anime）和漫畫（Manga）是日本最重要的文化輸出之一！"]},
+  KOR:{name:"南韓",e:"South Korea",cap:"首爾",pop:"5,180萬",flag:"🇰🇷",a:"🐯",an:"老虎",f:"🍱",fn:"便當",cont:"Asia",
+    facts:["南韓的網路速度是全球最快之一，幾乎人手一支智慧型手機！",
+           "K-Pop、韓劇席捲全球，BTS 是全球收入最高的音樂團體之一！",
+           "韓國人計算年齡的方式很特別：出生就算 1 歲，每年 1 月 1 日加一歲！",
+           "首爾是全球整形手術密度最高的城市之一！"]},
+  KGZ:{name:"吉爾吉斯",e:"Kyrgyzstan",cap:"比什凱克",pop:"680萬",flag:"🇰🇬",a:"🐎",an:"馬",f:"🥛",fn:"馬奶酒",cont:"Asia",
+    facts:["吉爾吉斯有「中亞瑞士」之稱，被天山山脈覆蓋，超過 90% 的土地在海拔 1,500 公尺以上！",
+           "馬奶酒（Kumiss）是吉爾吉斯的傳統飲料，由馬奶發酵而成，有數千年歷史！",
+           "吉爾吉斯有全球最大的核桃林，伊塞克湖是世界第二大高山湖泊！",
+           "傳統英雄史詩《瑪納斯》長達 50 萬行，是世界上最長的史詩之一！"]},
+  TJK:{name:"塔吉克",e:"Tajikistan",cap:"杜尚別",pop:"1,000萬",flag:"🇹🇯",a:"🦅",an:"老鷹",f:"🍞",fn:"石榴",cont:"Asia",
+    facts:["塔吉克 93% 的土地是山地，是中亞海拔最高的國家！",
+           "帕米爾高原橫跨塔吉克，被稱為「世界屋脊」，平均海拔超過 4,000 公尺！",
+           "索格底亞那古文明的遺址就在塔吉克境內，曾是絲綢之路的重要樞紐！",
+           "塔吉克的石榴和乾果是中亞最有名的農產品之一！"]},
+  TKM:{name:"土庫曼",e:"Turkmenistan",cap:"阿什哈巴德",pop:"620萬",flag:"🇹🇲",a:"🐎",an:"馬",f:"🍢",fn:"烤肉",cont:"Asia",
+    facts:["達瓦扎天然氣坑（地獄之門）已經燃燒超過 50 年，夜晚可見火光沖天！",
+           "土庫曼擁有全球第四大天然氣儲量！",
+           "阿哈爾捷金馬（Akhal-Teke）是世界上最古老、最美麗的馬種，皮毛如黃金般發光！",
+           "土庫曼是世界上最封閉的國家之一，首都建築幾乎全是白色大理石！"]},
+  MDA:{name:"摩爾多瓦",e:"Moldova",cap:"基希訥烏",pop:"260萬",flag:"🇲🇩",a:"🐺",an:"狼",f:"🍷",fn:"葡萄酒",cont:"Europe",
+    facts:["摩爾多瓦是全球人均葡萄酒消費量最高的國家之一，葡萄園覆蓋大片國土！",
+           "米列斯蒂米奇酒窖是全球最大的地下酒窖，收藏超過 200 萬瓶葡萄酒，是世界紀錄！",
+           "摩爾多瓦是歐洲最小且最貧窮的國家之一，但美食和葡萄酒文化非常豐富！",
+           "摩爾多瓦的一部分領土——德涅斯特河沿岸是一個自稱獨立但未被廣泛承認的地區！"]},
+  GRL:{name:"格陵蘭",e:"Greenland",cap:"努克",pop:"5.6萬",flag:"🇬🇱",a:"🐻‍❄️",an:"北極熊",f:"🐟",fn:"魚",cont:"Americas",
+    facts:["格陵蘭是世界上最大的島嶼，面積超過 216 萬平方公里，比墨西哥還大！",
+           "格陵蘭 80% 的面積被冰層覆蓋，冰層厚度最深可達 3,000 公尺！",
+           "格陵蘭雖然屬於丹麥，但擁有高度自治權，原住民因紐特人是主要居民！",
+           "如果格陵蘭的冰全部融化，全球海平面將上升超過 7 公尺！"]},
+    TWN:{name:"台灣",e:"Taiwan",cap:"台北",pop:"2,350萬",flag:"🇹🇼",a:"🐒",an:"獼猴",f:"🧋",fn:"珍珠奶茶",cont:"Asia",
+    facts:["珍珠奶茶（波霸奶茶）是台灣發明的，現在全球都喝得到！",
+           "台灣夜市聞名全球，小籠包、臭豆腐、鹹酥雞是最受歡迎的夜市小吃！",
+           "台灣的半導體晶片（台積電）供應全球超過 90% 的最先進晶片！",
+           "玉山海拔 3,952 公尺，是東北亞最高峰！"]},
+  THA:{name:"泰國",e:"Thailand",cap:"曼谷",pop:"7,180萬",flag:"🇹🇭",a:"🐘",an:"大象",f:"🍜",fn:"泰式料理",cont:"Asia",
+    facts:["曼谷的全名共有 169 個字母，是世界上最長的城市名！",
+           "泰國是全球最大的橡膠出口國，也是最大的稻米出口國之一！",
+           "泰國從未被歐洲殖民過，是東南亞唯一保持獨立的國家！",
+           "泰國有超過 40,000 座寺廟，幾乎每個村落都有！"]},
+  VNM:{name:"越南",e:"Vietnam",cap:"河內",pop:"9,700萬",flag:"🇻🇳",a:"🐉",an:"龍",f:"🍜",fn:"越南河粉",cont:"Asia",
+    facts:["越南有超過 3,200 公里的海岸線！下龍灣有 1,600 多個島嶼，是世界自然遺產！",
+           "越南是全球第二大咖啡出口國，越南咖啡加煉乳超有名！",
+           "越南的摩托車數量超過 6,000 萬輛，幾乎人手一台！",
+           "河內擁有超過 1,000 年的建城歷史，是東南亞最古老的首都之一！"]},
+  IDN:{name:"印尼",e:"Indonesia",cap:"雅加達",pop:"2.78億",flag:"🇮🇩",a:"🦧",an:"紅毛猩猩",f:"🍜",fn:"印尼炒飯",cont:"Asia",
+    facts:["印尼由超過 17,508 個島嶼組成，是世界最大的群島國家！",
+           "科莫多龍只住在印尼，是世界現存最大的蜥蜴，長達 3 公尺！",
+           "印尼擁有全球最多的火山，共有 127 座活火山！",
+           "印尼是世界第四人口大國，有超過 300 種民族和 700 種語言！"]},
+  PHL:{name:"菲律賓",e:"Philippines",cap:"馬尼拉",pop:"1.1億",flag:"🇵🇭",a:"🦅",an:"老鷹",f:"🍚",fn:"米飯",cont:"Asia",
+    facts:["菲律賓由超過 7,641 個島嶼組成，號稱千島之國！",
+           "菲律賓是世界上最大的椰子和香蕉出口國之一！",
+           "世界最大的珍珠是在菲律賓海域發現的，重達 34 公斤！",
+           "卡拉歌（KTV）文化在菲律賓極為盛行，幾乎每條街都有 KTV！"]},
+  MYS:{name:"馬來西亞",e:"Malaysia",cap:"吉隆坡",pop:"3,300萬",flag:"🇲🇾",a:"🦧",an:"紅毛猩猩",f:"🍢",fn:"沙嗲",cont:"Asia",
+    facts:["雙子星大樓曾是全球最高建築，高達 452 公尺！",
+           "馬來西亞是全球最大的棕櫚油出口國！",
+           "馬來西亞是一個多元文化國家，有馬來人、華人和印度人三大民族！",
+           "婆羅洲熱帶雨林是地球上最古老的雨林之一，有超過 1 億年歷史！"]},
+  SGP:{name:"新加坡",e:"Singapore",cap:"新加坡",pop:"590萬",flag:"🇸🇬",a:"🦁",an:"獅子",f:"🍜",fn:"叻沙",cont:"Asia",
+    facts:["新加坡是全球第二小的國家之一，但人均 GDP 是全球最高的之一！",
+           "新加坡的樟宜機場被評為全球最好的機場，有室內瀑布和蝴蝶園！",
+           "新加坡有四種官方語言：英語、中文、馬來語和泰米爾語！",
+           "嚼口香糖在新加坡是違法的！街道非常乾淨整潔。"]},
+  SAU:{name:"沙烏地阿拉伯",e:"Saudi Arabia",cap:"利雅德",pop:"3,560萬",flag:"🇸🇦",a:"🐪",an:"駱駝",f:"🫕",fn:"燉肉",cont:"Asia",
+    facts:["魯卜哈利沙漠（空曠之地）比整個法國還大，是世界最大的沙漠之一！",
+           "沙烏地阿拉伯擁有全球 17% 的石油儲量！",
+           "麥加是伊斯蘭教最神聖的城市，每年有超過 200 萬人朝聖！",
+           "沙烏地阿拉伯直到 2018 年才允許女性開車！"]},
+  IRN:{name:"伊朗",e:"Iran",cap:"德黑蘭",pop:"8,680萬",flag:"🇮🇷",a:"🐆",an:"花豹",f:"🍚",fn:"米食",cont:"Asia",
+    facts:["伊朗擁有超過 4,000 年的文明史，古波斯帝國曾是世界上最大的帝國！",
+           "伊朗是全球最大的藏紅花生產國，產量佔全球 90%！",
+           "波斯地毯聞名全球，有些古老地毯價值超過百萬美元！",
+           "伊朗的新年（諾魯茲）在春分日慶祝，已有 3,000 多年歷史！"]},
+  IRQ:{name:"伊拉克",e:"Iraq",cap:"巴格達",pop:"4,160萬",flag:"🇮🇶",a:"🦅",an:"老鷹",f:"🫓",fn:"烤餅",cont:"Asia",
+    facts:["伊拉克的美索不達米亞是人類文明的發源地之一，蘇美文化在此誕生！",
+           "底格里斯河和幼發拉底河流經伊拉克，聖經中的伊甸園據說在這裡！",
+           "伊拉克是世界第五大石油儲量國！",
+           "巴比倫古城就在伊拉克，空中花園是古代七大奇蹟之一！"]},
+  SYR:{name:"敘利亞",e:"Syria",cap:"大馬士革",pop:"2,180萬",flag:"🇸🇾",a:"🦅",an:"老鷹",f:"🫓",fn:"烤餅",cont:"Asia",
+    facts:["大馬士革是世界上持續有人居住最古老的城市之一，已有 11,000 年歷史！",
+           "敘利亞是人類最早開始種植小麥和大麥的地方之一！",
+           "大馬士革鋼以堅韌和精美的波浪紋路聞名，是中世紀最強的劍材！",
+           "帕米拉古城是世界遺產，曾是古代絲綢之路的重要樞紐！"]},
+  TUR:{name:"土耳其",e:"Turkey",cap:"安卡拉",pop:"8,500萬",flag:"🇹🇷",a:"🦅",an:"老鷹",f:"🌯",fn:"沙威瑪",cont:"Asia",
+    facts:["伊斯坦堡是世界上唯一橫跨歐亞兩洲的城市！",
+           "土耳其是全球最大的榛果生產國，全球 70% 的榛果來自土耳其！",
+           "土耳其浴（漢姆浴）已有超過 600 年歷史！",
+           "特洛伊木馬故事發生地就在現代土耳其境內！"]},
+  ARE:{name:"阿聯酋",e:"UAE",cap:"阿布達比",pop:"1,000萬",flag:"🇦🇪",a:"🦅",an:"獵鷹",f:"🫕",fn:"燉羊肉",cont:"Asia",
+    facts:["杜拜的哈里發塔高 828 公尺，是全球最高的建築！",
+           "阿聯酋的沙漠面積達國土的 80%，但卻擁有全球最豪華的購物中心！",
+           "阿聯酋每年進口大量雪，在沙漠中開了室內滑雪場！",
+           "杜拜警察的巡邏車包括蘭博基尼和法拉利！"]},
+  ISR:{name:"以色列",e:"Israel",cap:"耶路撒冷",pop:"950萬",flag:"🇮🇱",a:"🐪",an:"駱駝",f:"🧆",fn:"鷹嘴豆泥",cont:"Asia",
+    facts:["耶路撒冷對猶太教、基督教和伊斯蘭教都是聖城！",
+           "以色列是中東地區科技創新中心，被稱為「新創之國」！",
+           "死海是地球表面海拔最低的地方，鹽分極高，人在裡面不會沉！",
+           "以色列有世界最高的科學論文人均產出率之一！"]},
+  KAZ:{name:"哈薩克",e:"Kazakhstan",cap:"阿斯塔納",pop:"1,940萬",flag:"🇰🇿",a:"🐦",an:"草原雕",f:"🥩",fn:"馬肉",cont:"Asia",
+    facts:["哈薩克是全球第九大國，面積比整個西歐還大！",
+           "拜科努爾太空發射場是人類歷史上第一個太空發射站！",
+           "哈薩克的草原佔全球草原面積的 40%！",
+           "藍果（現代蘋果的祖先）起源於哈薩克的野生蘋果樹！"]},
+  MNG:{name:"蒙古",e:"Mongolia",cap:"烏蘭巴托",pop:"330萬",flag:"🇲🇳",a:"🐎",an:"馬",f:"🥛",fn:"馬奶",cont:"Asia",
+    facts:["蒙古是世界人口密度最低的國家，每平方公里不到 2 人！",
+           "成吉思汗在 13 世紀建立了人類史上最大的連續帝國！",
+           "蒙古有超過 6,000 萬匹馬，馬比人口多很多！",
+           "蒙古包（ger）可以在 30 分鐘內拆卸和重新搭建！"]},
+  NPL:{name:"尼泊爾",e:"Nepal",cap:"加德滿都",pop:"3,000萬",flag:"🇳🇵",a:"🦏",an:"獨角犀牛",f:"🍚",fn:"道爾拍特",cont:"Asia",
+    facts:["世界上 8 座海拔超過 8,000 公尺的高山中，有 8 座在尼泊爾和中國邊境！",
+           "聖母峰（珠穆朗瑪峰）海拔 8,849 公尺，是世界最高峰！",
+           "尼泊爾是唯一不是矩形的國旗，由兩個三角形組成！",
+           "釋迦牟尼佛陀誕生在尼泊爾的藍毗尼！"]},
+  PAK:{name:"巴基斯坦",e:"Pakistan",cap:"伊斯蘭馬巴德",pop:"2.3億",flag:"🇵🇰",a:"🦅",an:"老鷹",f:"🍚",fn:"米食",cont:"Asia",
+    facts:["巴基斯坦的 K2 是世界第二高峰，海拔 8,611 公尺，比聖母峰更難攀登！",
+           "古印度河文明（哈拉帕文化）的遺址就在巴基斯坦境內！",
+           "巴基斯坦是全球最大的芒果出口國之一！",
+           "巴基斯坦有超過 6,000 萬人打板球，是最受歡迎的運動！"]},
+  BGD:{name:"孟加拉",e:"Bangladesh",cap:"達卡",pop:"1.67億",flag:"🇧🇩",a:"🐅",an:"孟加拉虎",f:"🍚",fn:"米食",cont:"Asia",
+    facts:["孟加拉國旗上有一個紅色的圓，象徵太陽和為獨立犧牲的人的鮮血！",
+           "孟加拉是世界上人口密度最高的國家之一，比台灣還密！",
+           "孟加拉虎是孟加拉的國家動物，但也住在印度的森林裡！",
+           "孟加拉是全球最大的黃麻生產國，黃麻被用來做麻布袋！"]},
+  MMR:{name:"緬甸",e:"Myanmar",cap:"奈比都",pop:"5,420萬",flag:"🇲🇲",a:"🐘",an:"大象",f:"🍜",fn:"緬甸麵",cont:"Asia",
+    facts:["緬甸的蒲甘古城有超過 2,200 座佛塔，從高空看非常壯觀！",
+           "緬甸出產全球 90% 的紅寶石！",
+           "緬甸是世界上最大的柚木出口國之一！",
+           "緬甸人習慣用感恩節假期全家一起去佛塔祈禱！"]},
+  KHM:{name:"柬埔寨",e:"Cambodia",cap:"金邊",pop:"1,650萬",flag:"🇰🇭",a:"🐊",an:"鱷魚",f:"🍜",fn:"高棉湯麵",cont:"Asia",
+    facts:["吳哥窟是世界上最大的宗教建築群，建於 12 世紀！",
+           "柬埔寨是全球油炸蜘蛛最著名的地方，當地人把它當零食吃！",
+           "洞里薩湖是東南亞最大的淡水湖，魚的種類超過 200 種！",
+           "高棉帝國在鼎盛時期管理了整個東南亞大部分地區！"]},
+  LAO:{name:"寮國",e:"Laos",cap:"永珍",pop:"740萬",flag:"🇱🇦",a:"🐘",an:"大象",f:"🍜",fn:"糯米飯",cont:"Asia",
+    facts:["寮國是東南亞唯一的內陸國，四面被越南、中國、緬甸、泰國和柬埔寨包圍！",
+           "寮國是世界上人均被炸彈轟炸最多的國家（越戰時期遺留問題）！",
+           "大象是寮國的國家象徵，舊稱「百萬大象之國」！",
+           "龍坡邦古城是世界遺產，以金碧輝煌的寺廟和早晨施捨儀式聞名！"]},
+  GEO:{name:"喬治亞",e:"Georgia",cap:"第比利斯",pop:"370萬",flag:"🇬🇪",a:"🦌",an:"鹿",f:"🍷",fn:"葡萄酒",cont:"Asia",
+    facts:["喬治亞有超過 8,000 年的釀酒歷史，是世界上最古老的葡萄酒產地之一！",
+           "喬治亞的字母表被認為是世界上最美麗的書寫系統之一！",
+           "喬治亞擁有全球最深的洞穴之一，韋羅尼亞洞穴深達 2,212 公尺！",
+           "傳說亞歷山大大帝的母親是喬治亞人！"]},
+  AZE:{name:"亞塞拜然",e:"Azerbaijan",cap:"巴庫",pop:"1,010萬",flag:"🇦🇿",a:"🐎",an:"馬",f:"🍢",fn:"石榴",cont:"Asia",
+    facts:["亞塞拜然被稱為「火之國」，首都巴庫的名字意思是「被風吹拂的城市」！",
+           "世界上第一口商業油井是在亞塞拜然鑽成的（1846年）！",
+           "巴庫擁有廣受好評的現代建築，包括著名的火焰塔！",
+           "亞塞拜然的石榴節非常有名，每年都有大型慶典！"]},
+  UZB:{name:"烏茲別克",e:"Uzbekistan",cap:"塔什干",pop:"3,550萬",flag:"🇺🇿",a:"🐫",an:"鳥",f:"🍚",fn:"抓飯",cont:"Asia",
+    facts:["撒馬爾罕是古絲綢之路上最重要的城市之一，已有 2,700 年歷史！",
+           "烏茲別克是全球最大的棉花生產國之一！",
+           "帖木兒帝國的首都就是撒馬爾罕，帖木兒是歷史上最偉大的征服者之一！",
+           "蒙古語、波斯語和土耳其語都曾是這裡的官方語言！"]},
+  AFG:{name:"阿富汗",e:"Afghanistan",cap:"喀布爾",pop:"4,200萬",flag:"🇦🇫",a:"🦅",an:"老鷹",f:"🍚",fn:"米食",cont:"Asia",
+    facts:["阿富汗被稱為「帝國的墓地」，歷史上多次抵抗外國入侵者！",
+           "巴米揚大佛是世界最大的立式佛像，雖然已被炸毀，遺址仍是世界遺產！",
+           "阿富汗出產世界上品質最好的石榴和葡萄乾！",
+           "歷史上著名的絲綢之路就穿越阿富汗！"]},
+  YEM:{name:"葉門",e:"Yemen",cap:"薩那",pop:"3,260萬",flag:"🇾🇪",a:"🐫",an:"駱駝",f:"🍚",fn:"蜂蜜薄餅",cont:"Asia",
+    facts:["葉門的索科特拉島被稱為「加拉巴哥斯的印度洋版本」，有很多奇特植物！",
+           "龍血樹只生長在索科特拉島，樹幹流出的紅色液體像血一樣！",
+           "葉門的摩卡（Mocha）是世界上第一個咖啡出口港，摩卡咖啡就是從這裡得名！",
+           "薩那古城有超過 103 座清真寺和 6,000 棟古老的塔樓民居！"]},
+  OMN:{name:"阿曼",e:"Oman",cap:"馬斯喀特",pop:"460萬",flag:"🇴🇲",a:"🐫",an:"駱駝",f:"🍢",fn:"香料燉肉",cont:"Asia",
+    facts:["阿曼是古代乳香的最大產地，中東三寶「乳香、沒藥、黃金」中的乳香來自阿曼！",
+           "阿曼的尼茲瓦堡是阿拉伯地區最壯觀的古堡之一！",
+           "阿曼是中東最和平穩定的國家之一，以友好好客著稱！",
+           "阿曼的綠山海拔 3,000 公尺，有蘋果和桃子等溫帶水果！"]},
+  JOR:{name:"約旦",e:"Jordan",cap:"安曼",pop:"1,020萬",flag:"🇯🇴",a:"🐪",an:"駱駝",f:"🫓",fn:"烤餅",cont:"Asia",
+    facts:["佩特拉古城是玫瑰紅色的岩石城市，被稱為世界新七大奇蹟之一！",
+           "死海位於約旦和以色列邊境，是地球上最低的地方，低於海平面 430 公尺！",
+           "約旦的瓦地倫沙漠是多部電影的拍攝地，包括《火星任務》！",
+           "約旦是中東地區水資源最缺乏的國家之一！"]},
+  LBN:{name:"黎巴嫩",e:"Lebanon",cap:"貝魯特",pop:"545萬",flag:"🇱🇧",a:"🦅",an:"老鷹",f:"🧆",fn:"鷹嘴豆泥",cont:"Asia",
+    facts:["黎巴嫩雪松是國旗上的標誌，聖經中多次提到用黎巴嫩雪松建造神殿！",
+           "腓尼基文明的發源地就在現代黎巴嫩，腓尼基人發明了字母！",
+           "黎巴嫩是中東地區教育水平最高的國家之一！",
+           "貝卡谷地出產的葡萄酒是中東最有名的！"]},
+  KWT:{name:"科威特",e:"Kuwait",cap:"科威特城",pop:"440萬",flag:"🇰🇼",a:"🐪",an:"駱駝",f:"🍢",fn:"烤肉",cont:"Asia",
+    facts:["科威特是世界上最富裕的國家之一，石油收入佔 GDP 的 90%！",
+           "科威特的夏季溫度可達 50°C，是世界上最熱的地方之一！",
+           "科威特擁有全球 7% 的石油儲量！",
+           "科威特的淡水幾乎全靠海水淡化，是全球最大的海水淡化使用者之一！"]},
+  QAT:{name:"卡達",e:"Qatar",cap:"杜哈",pop:"290萬",flag:"🇶🇦",a:"🦅",an:"獵鷹",f:"🫕",fn:"燉羊肉",cont:"Asia",
+    facts:["卡達是世界上人均 GDP 最高的國家之一！",
+           "卡達在 2022 年舉辦了世界盃足球賽，是第一個在中東舉辦世界盃的國家！",
+           "卡達半島的形狀從空中看像一根大拇指！",
+           "卡達的 Al Jazeera 電視台是中東最有影響力的媒體！"]},
+  BHR:{name:"巴林",e:"Bahrain",cap:"麥納瑪",pop:"150萬",flag:"🇧🇭",a:"🐚",an:"珍珠貝",f:"🍢",fn:"烤肉",cont:"Asia",
+    facts:["巴林是波斯灣上的小島國，是古代珍珠採集的重要中心！",
+           "巴林是第一個在波斯灣發現石油的國家（1932年）！",
+           "巴林的生命之樹是一棵 400 年的樹，生長在沙漠中間，沒有任何水源！",
+           "巴林的名字在阿拉伯語中意思是「兩個海」！"]},
+
+  // ── EUROPE ────────────────────────────────────────
+  GBR:{name:"英國",e:"UK",cap:"倫敦",pop:"6,740萬",flag:"🇬🇧",a:"🦁",an:"獅子",f:"🍵",fn:"下午茶",cont:"Europe",
+    facts:["英國人每天喝掉超過 1 億杯茶！大笨鐘的正式名稱是「伊莉莎白塔」！",
+           "英國是工業革命的發源地，蒸汽機的發明改變了整個世界！",
+           "英語是全球 70 多個國家的官方語言，都源自英國！",
+           "英國王室每年為英國旅遊業帶來超過 5 億英鎊的收入！"]},
+  FRA:{name:"法國",e:"France",cap:"巴黎",pop:"6,800萬",flag:"🇫🇷",a:"🐓",an:"公雞",f:"🥐",fn:"可頌",cont:"Europe",
+    facts:["艾菲爾鐵塔夏天因熱脹會比冬天高出 15 公分！",
+           "法國是全球旅客最多的國家，每年吸引超過 8,900 萬遊客！",
+           "法語是全球第五大語言，在 29 個國家是官方語言！",
+           "法國有超過 1,200 種不同類型的起司！"]},
+  DEU:{name:"德國",e:"Germany",cap:"柏林",pop:"8,300萬",flag:"🇩🇪",a:"🦅",an:"老鷹",f:"🥨",fn:"椒鹽捲餅",cont:"Europe",
+    facts:["德國有超過 1,500 種啤酒，每年慕尼黑啤酒節吸引 600 萬人！",
+           "德國是歐洲最大的經濟體，汽車品牌 BMW、賓士、保時捷都來自德國！",
+           "印刷術（活字印刷）是德國人古騰堡在 1440 年發明的！",
+           "德國有超過 20,000 座城堡，比任何其他國家都多！"]},
+  ITA:{name:"義大利",e:"Italy",cap:"羅馬",pop:"5,900萬",flag:"🇮🇹",a:"🐺",an:"狼",f:"🍕",fn:"披薩",cont:"Europe",
+    facts:["義大利擁有全球最多的世界遺產，共 58 處！",
+           "比薩斜塔已經傾斜了 800 多年，每年繼續傾斜約 1 毫米！",
+           "羅馬古鬥獸場可容納 5 萬名觀眾，建於西元 70-80 年！",
+           "義大利麵有超過 350 種不同的形狀，義大利人對煮麵非常講究！"]},
+  ESP:{name:"西班牙",e:"Spain",cap:"馬德里",pop:"4,740萬",flag:"🇪🇸",a:"🐂",an:"公牛",f:"🥘",fn:"燉飯",cont:"Europe",
+    facts:["西班牙番茄節每年 8 月舉行，人們互扔超過 120 噸番茄！",
+           "西班牙語是全球第二大語言，在 21 個國家是官方語言！",
+           "弗拉明戈舞蹈和鬥牛是西班牙最具代表性的傳統文化！",
+           "高第設計的聖家堂已建造超過 140 年，預計 2026 年才能完工！"]},
+  POL:{name:"波蘭",e:"Poland",cap:"華沙",pop:"3,780萬",flag:"🇵🇱",a:"🦅",an:"老鷹",f:"🥟",fn:"波蘭餃子",cont:"Europe",
+    facts:["哥白尼和居里夫人都是波蘭人！居里夫人是唯一獲得兩個不同科學領域諾貝爾獎的人！",
+           "波蘭的維利奇卡鹽礦已開採超過 700 年，裡面有用鹽雕成的藝術品！",
+           "波蘭是歐洲最大的蜂蜜生產國之一！",
+           "波蘭語中沒有冠詞，但有 7 種格變化，非常難學！"]},
+  NOR:{name:"挪威",e:"Norway",cap:"奧斯陸",pop:"540萬",flag:"🇳🇴",a:"🐋",an:"鯨魚",f:"🐟",fn:"鮭魚",cont:"Europe",
+    facts:["挪威夏天有長達兩個月的永晝，太陽永遠不下山！",
+           "挪威是全球最大的北極光觀賞地之一，每年冬天都能看到壯觀極光！",
+           "挪威的峽灣（Fjord）是冰河時期留下的奇觀，最深達 1,308 公尺！",
+           "挪威人均幸福指數常年名列全球前三！"]},
+  SWE:{name:"瑞典",e:"Sweden",cap:"斯德哥爾摩",pop:"1,040萬",flag:"🇸🇪",a:"🦌",an:"馴鹿",f:"🍪",fn:"肉桂捲",cont:"Europe",
+    facts:["IKEA、Minecraft、Spotify、Skype 都是瑞典發明的！",
+           "諾貝爾獎由瑞典化學家阿爾弗雷德·諾貝爾創辦！",
+           "瑞典人喝的咖啡量是全球人均最高之一，有專門的咖啡休息文化叫 Fika！",
+           "斯德哥爾摩建在 14 個島嶼上，被稱為「北方威尼斯」！"]},
+  FIN:{name:"芬蘭",e:"Finland",cap:"赫爾辛基",pop:"550萬",flag:"🇫🇮",a:"🐺",an:"狼",f:"🐟",fn:"鮭魚",cont:"Europe",
+    facts:["芬蘭有超過 18 萬個湖泊，幾乎每個芬蘭家庭都有一個桑拿房！",
+           "芬蘭教育系統是全球最好的之一，學生幾乎沒有家庭作業！",
+           "聖誕老人（Santa Claus）的故鄉就在芬蘭的拉普蘭！",
+           "芬蘭語和漢語一樣複雜，動詞有 90 種不同的形式！"]},
+  DNK:{name:"丹麥",e:"Denmark",cap:"哥本哈根",pop:"590萬",flag:"🇩🇰",a:"🦢",an:"天鵝",f:"🥐",fn:"丹麥麵包",cont:"Europe",
+    facts:["丹麥的國旗是世界上最古老的國旗之一，已使用超過 800 年！",
+           "樂高積木是丹麥發明的！「LEGO」在丹麥語中意思是「玩得好」！",
+           "丹麥人騎自行車的距離每年加起來可繞地球 1 萬圈！",
+           "安徒生童話（小美人魚、醜小鴨）的作者是丹麥人！"]},
+  NLD:{name:"荷蘭",e:"Netherlands",cap:"阿姆斯特丹",pop:"1,760萬",flag:"🇳🇱",a:"🐄",an:"牛",f:"🧀",fn:"起司",cont:"Europe",
+    facts:["荷蘭有 1/4 的土地低於海平面，靠堤壩和風車排水！",
+           "荷蘭人是全球平均身高最高的民族，平均男性身高 182.9 公分！",
+           "鬱金香最早來自土耳其，但荷蘭成了全球最大的鬱金香出口國！",
+           "阿姆斯特丹的自行車數量超過人口數量，超過 100 萬輛！"]},
+  BEL:{name:"比利時",e:"Belgium",cap:"布魯塞爾",pop:"1,160萬",flag:"🇧🇪",a:"🦅",an:"老鷹",f:"🍟",fn:"薯條",cont:"Europe",
+    facts:["炸薯條（French Fries）其實是比利時發明的，不是法國！",
+           "比利時巧克力聞名全球，每年出口超過 25 萬噸！",
+           "比利時有三個官方語言：荷蘭語、法語和德語！",
+           "漫畫《丁丁歷險記》的作者埃爾熱是比利時人！"]},
+  CHE:{name:"瑞士",e:"Switzerland",cap:"伯恩",pop:"870萬",flag:"🇨🇭",a:"🐄",an:"牛",f:"🧀",fn:"起司",cont:"Europe",
+    facts:["瑞士有四種官方語言：德語、法語、義大利語和羅曼什語！",
+           "瑞士的銀行保密制度有超過 300 年歷史，是全球最重要的金融中心！",
+           "瑞士鐘錶業佔全球手錶出口的 50% 以上！",
+           "紅十字會是由瑞士人亨利·杜南創立的！"]},
+  AUT:{name:"奧地利",e:"Austria",cap:"維也納",pop:"910萬",flag:"🇦🇹",a:"🦅",an:"老鷹",f:"🥐",fn:"可頌",cont:"Europe",
+    facts:["莫扎特、海頓、舒伯特都是奧地利人，維也納是古典音樂之都！",
+           "咖啡館文化是維也納的驕傲，維也納咖啡館文化被列為非物質文化遺產！",
+           "滑雪運動有很多技術和術語都來自奧地利的阿爾卑斯山！",
+           "奧地利是全球人均音樂廳密度最高的國家！"]},
+  PRT:{name:"葡萄牙",e:"Portugal",cap:"里斯本",pop:"1,030萬",flag:"🇵🇹",a:"🐓",an:"公雞",f:"🥚",fn:"葡式蛋塔",cont:"Europe",
+    facts:["葡萄牙語是全球第六大語言，在 9 個國家是官方語言！",
+           "葡萄牙人達伽馬是第一個從歐洲航行到印度的探險家！",
+           "葡萄牙的里斯本是歐洲最古老的城市之一，比羅馬還早！",
+           "葡萄牙的法朵（Fado）音樂被列為世界非物質文化遺產！"]},
+  GRC:{name:"希臘",e:"Greece",cap:"雅典",pop:"1,060萬",flag:"🇬🇷",a:"🦉",an:"貓頭鷹",f:"🫒",fn:"橄欖",cont:"Europe",
+    facts:["奧林匹克運動會起源於希臘奧林匹亞，已有 2,700 多年歷史！",
+           "西方民主制度、哲學、戲劇和幾何學都起源於古希臘！",
+           "希臘有 6,000 多個島嶼，但只有約 200 個有人居住！",
+           "帕德嫩神廟建於西元前 447 年，是西方建築的最高成就之一！"]},
+  CZE:{name:"捷克",e:"Czechia",cap:"布拉格",pop:"1,070萬",flag:"🇨🇿",a:"🦁",an:"獅子",f:"🥨",fn:"捷克啤酒",cont:"Europe",
+    facts:["捷克是人均啤酒消費量最高的國家，每人每年喝超過 143 公升！",
+           "布拉格被稱為「百塔之城」，保存了大量中世紀建築！",
+           "機器人（Robot）這個詞語是由捷克作家卡雷爾·恰佩克在 1920 年創造的！",
+           "捷克的波希米亞水晶是全球最著名的水晶工藝品！"]},
+  HUN:{name:"匈牙利",e:"Hungary",cap:"布達佩斯",pop:"970萬",flag:"🇭🇺",a:"🐎",an:"馬",f:"🥘",fn:"燉牛肉",cont:"Europe",
+    facts:["布達佩斯的熱泉浴場已有超過 2,000 年歷史，城市地下有超過 80 個溫泉！",
+           "魔術方塊（Rubik's Cube）是匈牙利人魯比克·艾爾諾發明的！",
+           "匈牙利語是歐洲最難學的語言之一，與世界上絕大多數語言都無關！",
+           "布達佩斯的國會大廈是世界上最壯觀的建築之一，有 691 個房間！"]},
+  ROU:{name:"羅馬尼亞",e:"Romania",cap:"布加勒斯特",pop:"1,900萬",flag:"🇷🇴",a:"🐺",an:"狼",f:"🥩",fn:"烤肉",cont:"Europe",
+    facts:["德古拉伯爵的傳說起源於羅馬尼亞的特蘭西瓦尼亞！布蘭城堡就在這裡！",
+           "羅馬尼亞的喀爾巴阡山脈有歐洲密度最高的棕熊和野狼群！",
+           "羅馬尼亞體操運動員科馬內奇是奧運史上第一個獲得體操 10 分滿分的選手！",
+           "羅馬尼亞的多瑙河三角洲是歐洲最大的濕地，鳥類超過 300 種！"]},
+  UKR:{name:"烏克蘭",e:"Ukraine",cap:"基輔",pop:"4,400萬",flag:"🇺🇦",a:"🌻",an:"向日葵",f:"🥟",fn:"烏克蘭餃子",cont:"Europe",
+    facts:["烏克蘭是歐洲面積最大的國家（不含俄羅斯），素有「歐洲穀倉」之稱！",
+           "烏克蘭是全球最大的葵花籽油出口國，佔全球出口量的 50%！",
+           "基輔是東斯拉夫文明的發源地，已有超過 1,500 年歷史！",
+           "烏克蘭的彩蛋（Pysanka）是世界上最精緻的蛋彩藝術之一！"]},
+  BLR:{name:"白俄羅斯",e:"Belarus",cap:"明斯克",pop:"940萬",flag:"🇧🇾",a:"🦬",an:"野牛",f:"🥔",fn:"馬鈴薯",cont:"Europe",
+    facts:["白俄羅斯被稱為「歐洲的肺」，60% 的國土被森林覆蓋！",
+           "白俄羅斯保存了歐洲最後的原始森林——比亞沃維耶扎森林，有歐洲野牛！",
+           "白俄羅斯的馬鈴薯消耗量是全球最高之一，有超過 300 種馬鈴薯食譜！",
+           "白俄羅斯是歐洲最大的泥炭地分布國之一！"]},
+  SRB:{name:"塞爾維亞",e:"Serbia",cap:"貝爾格勒",pop:"680萬",flag:"🇷🇸",a:"🦅",an:"老鷹",f:"🥩",fn:"烤肉",cont:"Europe",
+    facts:["特斯拉（Nikola Tesla）是出生在塞爾維亞族家庭的偉大發明家！",
+           "貝爾格勒在歷史上曾被摧毀並重建了 40 次以上！",
+           "塞爾維亞的覆盆子出口量曾佔全球的 90%！",
+           "塞爾維亞人以熱情好客著稱，對待客人非常慷慨！"]},
+  HRV:{name:"克羅埃西亞",e:"Croatia",cap:"薩格勒布",pop:"390萬",flag:"🇭🇷",a:"🐉",an:"狗",f:"🥩",fn:"烤肉",cont:"Europe",
+    facts:["領帶（Necktie）起源於克羅埃西亞，17 世紀由克羅埃西亞士兵帶到法國！",
+           "克羅埃西亞的普利特維采湖群是世界自然遺產，有 16 個串聯的瀑布湖！",
+           "馬可波羅是克羅埃西亞人，出生在科爾丘拉島！",
+           "克羅埃西亞的亞德里亞海海岸線有超過 1,778 公里，是歐洲最美的海岸之一！"]},
+  BGR:{name:"保加利亞",e:"Bulgaria",cap:"索菲亞",pop:"620萬",flag:"🇧🇬",a:"🐺",an:"獅子",f:"🥛",fn:"優格",cont:"Europe",
+    facts:["保加利亞是全球最大的玫瑰精油生產國，玫瑰谷每年產出全球 70% 的玫瑰精油！",
+           "西里爾字母是由保加利亞的聖西里爾兄弟創造的！",
+           "保加利亞人點頭表示「否」，搖頭表示「是」——和大多數國家相反！",
+           "保加利亞優格被認為是世界上最好的優格，含有獨特的乳酸菌！"]},
+  SVK:{name:"斯洛伐克",e:"Slovakia",cap:"布拉提斯拉瓦",pop:"550萬",flag:"🇸🇰",a:"🦅",an:"老鷹",f:"🥟",fn:"燉豆",cont:"Europe",
+    facts:["斯洛伐克擁有歐洲人口比例最多的城堡，每 1 萬人就有一座城堡！",
+           "布拉提斯拉瓦是世界上唯一與兩個不同國家（奧地利和匈牙利）接壤的首都！",
+           "斯洛伐克的高塔特拉山是中歐最高的山脈！",
+           "斯洛伐克生產全球人均最多的汽車，是歐洲最大的汽車製造國之一！"]},
+  SVN:{name:"斯洛維尼亞",e:"Slovenia",cap:"盧比安納",pop:"210萬",flag:"🇸🇮",a:"🐻",an:"熊",f:"🍷",fn:"葡萄酒",cont:"Europe",
+    facts:["斯洛維尼亞是全球綠化率最高的國家之一，60% 的國土是森林！",
+           "波斯托伊納洞穴是歐洲最大的洞穴系統之一，長達 24 公里！",
+           "斯洛維尼亞的布萊德湖中有一個小島，是中歐最美麗的風景之一！",
+           "斯洛維尼亞是少數幾個名字中含有「love（愛）」的國家！"]},
+  MKD:{name:"北馬其頓",e:"North Macedonia",cap:"史高彼耶",pop:"200萬",flag:"🇲🇰",a:"🦅",an:"老鷹",f:"🥘",fn:"烤肉",cont:"Europe",
+    facts:["亞歷山大大帝的出生地就在古馬其頓，也就是現代的北馬其頓地區！",
+           "奧赫里德湖是歐洲最古老的湖之一，有超過 200 種特有物種！",
+           "聖特蕾莎修女出生在史高彼耶，她的故居現在是博物館！",
+           "北馬其頓的名字是 2019 年從「馬其頓」改為「北馬其頓」的！"]},
+  ALB:{name:"阿爾巴尼亞",e:"Albania",cap:"地拉那",pop:"280萬",flag:"🇦🇱",a:"🦅",an:"老鷹",f:"🥘",fn:"燉菜",cont:"Europe",
+    facts:["阿爾巴尼亞國旗上的雙頭鷹是歐洲最古老的國旗符號之一！",
+           "阿爾巴尼亞前共產黨時代建了超過 175,000 個地堡，幾乎每 4 個人就一個！",
+           "阿爾巴尼亞語是一種孤立的語言，在歐洲找不到近親語言！",
+           "阿爾巴尼亞的貝拉特和吉洛卡斯特都是世界遺產古城！"]},
+  MNE:{name:"蒙特內哥羅",e:"Montenegro",cap:"波德戈里察",pop:"62萬",flag:"🇲🇪",a:"🦅",an:"老鷹",f:"🥩",fn:"烤肉",cont:"Europe",
+    facts:["蒙特內哥羅的名字在義大利語中意思是「黑山」！",
+           "蒙特內哥羅的科托爾古城是世界遺產，擁有保存完好的中世紀城牆！",
+           "蒙特內哥羅是世界上最年輕的國家之一，2006 年才正式獨立！",
+           "蒙特內哥羅的亞德里亞海海岸被譽為「歐洲最後的秘境」！"]},
+  BIH:{name:"波士尼亞與赫塞哥維納",e:"Bosnia",cap:"塞拉耶佛",pop:"330萬",flag:"🇧🇦",a:"🐺",an:"狼",f:"🥩",fn:"波式咖啡",cont:"Europe",
+    facts:["塞拉耶佛是 1914 年一戰導火線的發生地——奧匈帝國王儲在此遇刺！",
+           "莫斯塔爾古橋建於 1566 年，是世界遺產，從橋上跳水是當地傳統！",
+           "波士尼亞咖啡的沖泡方式非常獨特，是一種近似土耳其咖啡的飲品！",
+           "波士尼亞有歐洲最大的中世紀墓石群（Stećci），超過 70,000 個！"]},
+  LTU:{name:"立陶宛",e:"Lithuania",cap:"維爾紐斯",pop:"280萬",flag:"🇱🇹",a:"🐺",an:"狼",f:"🥟",fn:"燕麥粥",cont:"Europe",
+    facts:["立陶宛是最後一個皈依基督教的歐洲國家（1387 年）！",
+           "立陶宛的維爾紐斯是歐洲巴洛克建築保存最完好的城市之一！",
+           "立陶宛是歐盟中網路速度最快的國家之一！",
+           "立陶宛人的基因與古代印歐語族最接近，語言也非常古老！"]},
+  LVA:{name:"拉脫維亞",e:"Latvia",cap:"里加",pop:"190萬",flag:"🇱🇻",a:"🦢",an:"天鵝",f:"🍞",fn:"黑麥麵包",cont:"Europe",
+    facts:["拉脫維亞的里加是波羅的海地區最大的城市，擁有歐洲最多的新藝術風格建築！",
+           "拉脫維亞的國歌是歐洲最古老的國歌之一！",
+           "拉脫維亞人非常熱愛歌唱，每隔五年就舉行一次全國歌唱節！",
+           "琥珀海岸是拉脫維亞的名片，波羅的海沿岸常可撿到琥珀！"]},
+  EST:{name:"愛沙尼亞",e:"Estonia",cap:"塔林",pop:"135萬",flag:"🇪🇪",a:"🐺",an:"狼",f:"🐟",fn:"醃魚",cont:"Europe",
+    facts:["愛沙尼亞是世界上數位化程度最高的國家！可以線上投票、繳稅和簽署文件！",
+           "Skype 是愛沙尼亞人發明的！",
+           "塔林古城是世界遺產，保存了中世紀最完好的舊城區之一！",
+           "愛沙尼亞有超過 2,000 個島嶼！"]},
+  ISL:{name:"冰島",e:"Iceland",cap:"雷克雅維克",pop:"37萬",flag:"🇮🇸",a:"🐎",an:"馬",f:"🐟",fn:"醃羊肉",cont:"Europe",
+    facts:["冰島是全球犯罪率最低的國家之一，警察幾乎不攜帶武器！",
+           "冰島沒有蚊子，因為氣候不適合蚊子生存！",
+           "冰島的溫泉地熱能源供應全國 85% 的電力！",
+           "冰島人每年人均讀書量是全球最高的！"]},
+  IRL:{name:"愛爾蘭",e:"Ireland",cap:"都柏林",pop:"510萬",flag:"🇮🇪",a:"🍀",an:"三葉草",f:"🥔",fn:"馬鈴薯",cont:"Europe",
+    facts:["馬鈴薯和愛爾蘭文化密不可分，1845 年馬鈴薯大饑荒造成 100 萬人死亡！",
+           "萬聖節（Halloween）起源於愛爾蘭的凱爾特豐收節「薩溫節」！",
+           "愛爾蘭是全球人均喝健力士黑啤最多的國家之一！",
+           "宇宙射線（Cosmic Ray）是由愛爾蘭物理學家首先發現的！"]},
+  CYP:{name:"賽普勒斯",e:"Cyprus",cap:"尼科西亞",pop:"125萬",flag:"🇨🇾",a:"🐱",an:"貓",f:"🧆",fn:"鷹嘴豆餅",cont:"Europe",
+    facts:["賽普勒斯是唯一一個國旗上有本國地圖輪廓的國家！",
+           "賽普勒斯是愛與美之神阿芙羅黛蒂的傳說誕生地！",
+           "尼科西亞是歐洲最後一個被分隔的首都（南北賽普勒斯）！",
+           "賽普勒斯貓是世界上最古老的家貓品種之一！"]},
+  MLT:{name:"馬爾他",e:"Malta",cap:"瓦萊塔",pop:"54萬",flag:"🇲🇹",a:"🐺",an:"狼",f:"🥚",fn:"茴香湯",cont:"Europe",
+    facts:["馬爾他是歐洲最小的國家之一，但卻是聯合國成員！",
+           "馬爾他的巨石廟宇比埃及金字塔還要古老（西元前 3,500 年）！",
+           "馬爾他語是唯一一個被視為官方語言的閃族語言，使用拉丁字母書寫！",
+           "多部電影在馬爾他取景，包括《角鬥士》和《神鬼奇航》！"]},
+  LUX:{name:"盧森堡",e:"Luxembourg",cap:"盧森堡市",pop:"65萬",flag:"🇱🇺",a:"🦁",an:"獅子",f:"🥩",fn:"燉肉",cont:"Europe",
+    facts:["盧森堡是全球人均 GDP 最高的國家之一！",
+           "盧森堡的國土面積只有 2,586 平方公里，但卻是三國語言（盧森堡語、法語、德語）並行的國家！",
+           "盧森堡城被稱為「北方直布羅陀」，古老的地下要塞延伸達 23 公里！",
+           "盧森堡是歐盟最重要的金融中心之一，歐盟許多機構總部設在這裡！"]},
+  AND:{name:"安道爾",e:"Andorra",cap:"安道爾城",pop:"7.7萬",flag:"🇦🇩",a:"🏔️",an:"山峰",f:"🥩",fn:"烤肉",cont:"Europe",
+    facts:["安道爾是世界上海拔最高的首都之一，被比利牛斯山脈包圍！",
+           "安道爾是全球最小的國家之一，沒有自己的軍隊！",
+           "安道爾是著名的免稅購物天堂，吸引大量歐洲遊客！",
+           "安道爾是世界上壽命最長的國家之一，平均壽命超過 83 歲！"]},
+
+  // ── AMERICAS ──────────────────────────────────────
+  USA:{name:"美國",e:"USA",cap:"華盛頓特區",pop:"3.35億",flag:"🇺🇸",a:"🦅",an:"白頭鷹",f:"🍔",fn:"漢堡",cont:"Americas",
+    facts:["美國有 50 個州，夏威夷在太平洋中間，阿拉斯加比整個西歐還大！",
+           "好萊塢電影、NBA 籃球、麥當勞和可口可樂——美國文化影響了全世界！",
+           "自由女神像是法國送給美國的禮物，1886 年落成！",
+           "美國有世界上最多的龍捲風，每年約有 1,000 個！"]},
+  CAN:{name:"加拿大",e:"Canada",cap:"渥太華",pop:"3,810萬",flag:"🇨🇦",a:"🦫",an:"河貍",f:"🍁",fn:"楓糖漿",cont:"Americas",
+    facts:["加拿大是世界第二大國，擁有全世界最多的湖泊，約 200 萬個！",
+           "加拿大的冬天可以冷到 -50°C，是世界上最寒冷的有人居住地區之一！",
+           "籃球和冰上曲棍球都是由加拿大人發明的！",
+           "加拿大的楓葉糖漿產量佔全球的 71%！"]},
+  BRA:{name:"巴西",e:"Brazil",cap:"巴西利亞",pop:"2.16億",flag:"🇧🇷",a:"🦜",an:"金剛鸚鵡",f:"🥑",fn:"酪梨",cont:"Americas",
+    facts:["亞馬遜雨林有全球 20% 的氧氣，裡面住著超過 300 萬種動物！",
+           "巴西是全球最大的咖啡生產國，產量佔全球的 35%！",
+           "里約熱內盧的嘉年華是世界上最大的狂歡節，有超過 200 萬人參與！",
+           "巴西是世界上贏得最多世界盃冠軍的國家，共獲得 5 次！"]},
+  MEX:{name:"墨西哥",e:"Mexico",cap:"墨西哥城",pop:"1.28億",flag:"🇲🇽",a:"🦅",an:"老鷹",f:"🌮",fn:"玉米捲",cont:"Americas",
+    facts:["巧克力起源於墨西哥！古代馬雅人把可可豆當作貨幣使用！",
+           "墨西哥城建在古代阿茲特克帝國的廢墟上，地面在緩慢下沉！",
+           "墨西哥擁有全球最多的蜥蜴種類，超過 1,000 種！",
+           "玉米（玉蜀黍）是在墨西哥被人類馴化的，已有 9,000 年歷史！"]},
+  ARG:{name:"阿根廷",e:"Argentina",cap:"布宜諾斯艾利斯",pop:"4,580萬",flag:"🇦🇷",a:"🦙",an:"駱馬",f:"🥩",fn:"牛排",cont:"Americas",
+    facts:["巴塔哥尼亞冰川是南極洲以外最大的冰原，面積超過 1.7 萬平方公里！",
+           "探戈舞蹈和足球是阿根廷最重要的文化符號，梅西是阿根廷國家英雄！",
+           "伊瓜蘇瀑布是世界上最寬的瀑布，比尼亞加拉瀑布還要壯觀！",
+           "阿根廷是南美洲最大的葡萄酒生產國之一！"]},
+  COL:{name:"哥倫比亞",e:"Colombia",cap:"波哥大",pop:"5,220萬",flag:"🇨🇴",a:"🦋",an:"蝴蝶",f:"🫘",fn:"咖啡豆",cont:"Americas",
+    facts:["哥倫比亞是唯一同時擁有太平洋和加勒比海海岸線的南美國家！",
+           "哥倫比亞的蝴蝶種類數量位居世界第一！",
+           "哥倫比亞是全球最大的翡翠出口國！",
+           "卡利市的莎莎舞（Salsa）是世界上最熱情的舞蹈之一！"]},
+  PER:{name:"秘魯",e:"Peru",cap:"利馬",pop:"3,310萬",flag:"🇵🇪",a:"🦙",an:"駱馬",f:"🥔",fn:"馬鈴薯",cont:"Americas",
+    facts:["馬丘比丘是世界新七大奇蹟之一，建於 15 世紀的印加帝國時期！",
+           "馬鈴薯起源於秘魯！秘魯有超過 3,000 種不同的馬鈴薯品種！",
+           "的的喀喀湖是南美洲最大的湖，也是世界海拔最高的可通航湖泊！",
+           "亞馬遜河的源頭就在秘魯的安地斯山脈！"]},
+  VEN:{name:"委內瑞拉",e:"Venezuela",cap:"卡拉卡斯",pop:"2,870萬",flag:"🇻🇪",a:"🦜",an:"鸚鵡",f:"🫘",fn:"咖啡豆",cont:"Americas",
+    facts:["天使瀑布（安赫爾瀑布）是全球最高的瀑布，高達 979 公尺！",
+           "委內瑞拉擁有全球已知最大的石油儲量！",
+           "亞馬遜河流域的部分原始熱帶雨林在委內瑞拉境內！",
+           "委內瑞拉的特普伊（Tepui）是一種獨特的桌狀山，啟發了《阿凡達》的靈感！"]},
+  CHL:{name:"智利",e:"Chile",cap:"聖地牙哥",pop:"1,940萬",flag:"🇨🇱",a:"🦙",an:"駱馬",f:"🍷",fn:"紅酒",cont:"Americas",
+    facts:["智利是世界上最長、最狹窄的國家，南北長達 4,270 公里！",
+           "阿塔卡馬沙漠是地球上最乾燥的地方，有些地區 400 年沒有下過雨！",
+           "智利是全球最大的銅礦出口國，佔全球產量的 28%！",
+           "復活節島就屬於智利，島上的 887 個巨型石像（摩艾）至今仍是謎！"]},
+  ECU:{name:"厄瓜多",e:"Ecuador",cap:"基多",pop:"1,810萬",flag:"🇪🇨",a:"🐢",an:"海龜",f:"🍌",fn:"香蕉",cont:"Americas",
+    facts:["加拉巴哥斯群島啟發了達爾文提出進化論！島上有獨特的物種！",
+           "厄瓜多是全球最大的香蕉出口國！",
+           "厄瓜多的名字在西班牙語中就是「赤道」的意思！",
+           "基多是海拔最高的首都之一（2,850 公尺），也是世界遺產城市！"]},
+  BOL:{name:"玻利維亞",e:"Bolivia",cap:"蘇克雷",pop:"1,190萬",flag:"🇧🇴",a:"🦙",an:"駱馬",f:"🥔",fn:"馬鈴薯",cont:"Americas",
+    facts:["烏尤尼鹽湖是全球最大的鹽沼，面積達 10,582 平方公里，乾季時像一面大鏡子！",
+           "玻利維亞是世界上鋰儲量最大的國家之一，被稱為「鋰三角」！",
+           "玻利維亞有兩個首都——行政首都拉巴斯和法定首都蘇克雷！",
+           "拉巴斯是世界上海拔最高的行政首都，海拔約 3,640 公尺！"]},
+  PRY:{name:"巴拉圭",e:"Paraguay",cap:"亞松森",pop:"750萬",flag:"🇵🇾",a:"🐊",an:"鱷魚",f:"🥩",fn:"烤肉",cont:"Americas",
+    facts:["巴拉圭是全球最大的水力發電國之一，幾乎 100% 使用可再生能源！",
+           "巴拉圭國旗兩面圖案不同，是世界上唯一這樣設計的國旗！",
+           "巴拉圭是少數幾個有兩種官方語言（西班牙語和瓜拉尼語）的國家！",
+           "伊泰普水壩是巴拉圭和巴西共同建造的，曾是全球最大的水力發電廠！"]},
+  URY:{name:"烏拉圭",e:"Uruguay",cap:"蒙特維多",pop:"350萬",flag:"🇺🇾",a:"🐄",an:"牛",f:"🥩",fn:"牛排",cont:"Americas",
+    facts:["烏拉圭是世界上第一個合法化大麻的國家！",
+           "烏拉圭的牛比人口多 3 倍！牛肉出口是重要經濟支柱！",
+           "烏拉圭是南美洲幸福指數最高的國家之一！",
+           "足球在烏拉圭是宗教，烏拉圭是 1930 年第一屆世界盃的舉辦國和冠軍！"]},
+  GUY:{name:"圭亞那",e:"Guyana",cap:"喬治敦",pop:"79萬",flag:"🇬🇾",a:"🦜",an:"鸚鵡",f:"🍚",fn:"米飯",cont:"Americas",
+    facts:["圭亞那是南美洲唯一以英語為官方語言的國家！",
+           "圭亞那擁有南美洲保存最完好的熱帶雨林之一，覆蓋率超過 85%！",
+           "卡伊圖爾瀑布的水量是尼亞加拉瀑布的 5 倍，是世界上最強大的瀑布之一！",
+           "圭亞那高地是《失落的世界》小說的靈感來源！"]},
+  SUR:{name:"蘇利南",e:"Suriname",cap:"帕拉馬里博",pop:"60萬",flag:"🇸🇷",a:"🦜",an:"鸚鵡",f:"🍚",fn:"米飯",cont:"Americas",
+    facts:["蘇利南是南美洲最小的國家，也是唯一以荷蘭語為官方語言的南美國家！",
+           "蘇利南的熱帶雨林覆蓋超過 90% 的國土！",
+           "蘇利南的文化非常多元，有印度、爪哇、非洲、中國和美洲原住民後裔！",
+           "帕拉馬里博的舊城區是世界遺產！"]},
+  GTM:{name:"瓜地馬拉",e:"Guatemala",cap:"瓜地馬拉城",pop:"1,700萬",flag:"🇬🇹",a:"🦜",an:"鸚鵡",f:"🌽",fn:"玉米",cont:"Americas",
+    facts:["提卡爾是最壯觀的馬雅古城之一，叢林中有超過 3,000 座建築！",
+           "瓜地馬拉有超過 30 座火山，其中 3 座是活火山！",
+           "玉米（Maize）是在中美洲被馴化的，瓜地馬拉馬雅人稱自己是「玉米人」！",
+           "瓜地馬拉是中美洲最大的經濟體！"]},
+  HND:{name:"宏都拉斯",e:"Honduras",cap:"德古西加巴",pop:"1,030萬",flag:"🇭🇳",a:"🦅",an:"老鷹",f:"🫘",fn:"豆子",cont:"Americas",
+    facts:["宏都拉斯的科潘古城是馬雅文明最重要的遺址之一！",
+           "宏都拉斯是全球最大的香蕉出口國之一，「香蕉共和國」一詞源於此！",
+           "宏都拉斯有加勒比海最大的珊瑚礁系統！",
+           "宏都拉斯的鸚鵡種類在中美洲最豐富！"]},
+  SLV:{name:"薩爾瓦多",e:"El Salvador",cap:"聖薩爾瓦多",pop:"620萬",flag:"🇸🇻",a:"🦅",an:"老鷹",f:"🫓",fn:"玉米餅",cont:"Americas",
+    facts:["薩爾瓦多是中美洲最小的國家，但人口密度是最高的！",
+           "薩爾瓦多是第一個將比特幣定為法定貨幣的國家！",
+           "薩爾瓦多的國名意思是「救世主」！",
+           "薩爾瓦多有超過 20 座火山，不少仍是活火山！"]},
+  NIC:{name:"尼加拉瓜",e:"Nicaragua",cap:"馬那瓜",pop:"680萬",flag:"🇳🇮",a:"🐊",an:"鱷魚",f:"🫘",fn:"豆飯",cont:"Americas",
+    facts:["尼加拉瓜湖是中美洲最大的湖泊，裡面有淡水鯊魚！",
+           "尼加拉瓜有全球密度最高的火山帶之一！",
+           "尼加拉瓜是中美洲面積最大的國家！",
+           "坐落在湖心島上的格拉納達是西班牙殖民地在美洲建立的第一座城市！"]},
+  CRI:{name:"哥斯大黎加",e:"Costa Rica",cap:"聖荷西",pop:"520萬",flag:"🇨🇷",a:"🦥",an:"樹懶",f:"🍌",fn:"香蕉",cont:"Americas",
+    facts:["哥斯大黎加沒有軍隊，1948 年就廢除了軍隊，把軍費用在教育和醫療！",
+           "哥斯大黎加是全球生物多樣性最豐富的國家之一，有全球 5% 的物種！",
+           "哥斯大黎加 99% 的電力來自可再生能源！",
+           "樹懶（Sloth）在哥斯大黎加的雨林裡生活，一天睡超過 15 小時！"]},
+  PAN:{name:"巴拿馬",e:"Panama",cap:"巴拿馬城",pop:"440萬",flag:"🇵🇦",a:"🦅",an:"老鷹",f:"🍚",fn:"米飯",cont:"Americas",
+    facts:["巴拿馬運河是人類有史以來最偉大的工程之一，連接了大西洋和太平洋！",
+           "巴拿馬帽（Sombrero）其實不是巴拿馬製造的，而是來自厄瓜多！",
+           "巴拿馬是鳥類種類最多的國家之一，在方圓 100 公里內可以看到超過 1,000 種鳥！",
+           "巴拿馬連接了南北美洲，地理位置極為重要！"]},
+  CUB:{name:"古巴",e:"Cuba",cap:"哈瓦那",pop:"1,120萬",flag:"🇨🇺",a:"🐊",an:"鱷魚",f:"🍚",fn:"米飯",cont:"Americas",
+    facts:["古巴雪茄是世界上最著名的雪茄，用手工搓製，全球頂級雪茄愛好者的最愛！",
+           "古巴的醫療系統是世界上最好的之一，對貧窮國家輸出了大量醫生！",
+           "哈瓦那的舊城區保存了大量西班牙殖民時代的建築，是世界遺產！",
+           "古巴的莎莎音樂影響了全球流行音樂！"]},
+  HTI:{name:"海地",e:"Haiti",cap:"太子港",pop:"1,160萬",flag:"🇭🇹",a:"🦜",an:"鸚鵡",f:"🍚",fn:"米飯",cont:"Americas",
+    facts:["海地是西半球第一個黑人共和國，1804 年從法國獨立！",
+           "海地的土地曾是加勒比海最富庶的，被稱為「安地列斯的珍珠」！",
+           "伏都教（Voodoo）是海地的傳統宗教，在世界很多地方都有影響！",
+           "海地的克里奧爾語是法語和非洲語言混合形成的！"]},
+  DOM:{name:"多明尼加共和國",e:"Dominican Republic",cap:"聖多明各",pop:"1,080萬",flag:"🇩🇴",a:"🦜",an:"鸚鵡",f:"🍚",fn:"米飯",cont:"Americas",
+    facts:["多明尼加共和國的聖多明各是美洲第一個歐洲殖民城市！",
+           "多明尼加和海地共享伊斯帕尼奧拉島，是世界上兩個共享同一島嶼的國家！",
+           "多明尼加是加勒比海最大的旅遊目的地之一！",
+           "梅倫格（Merengue）舞蹈起源於多明尼加！"]},
+  JAM:{name:"牙買加",e:"Jamaica",cap:"金斯頓",pop:"296萬",flag:"🇯🇲",a:"🦜",an:"鸚鵡",f:"🍌",fn:"香蕉",cont:"Americas",
+    facts:["雷鬼音樂（Reggae）起源於牙買加！鮑勃·馬利是牙買加最著名的音樂家！",
+           "牙買加是世界上人均短跑冠軍最多的國家，出了烏賽·博爾特等傳奇選手！",
+           "牙買加咖啡（藍山咖啡）是世界上最昂貴的咖啡之一！",
+           "牙買加是英語國家中最古老的英式板球聯賽所在地！"]},
+  TTO:{name:"千里達及托巴哥",e:"Trinidad & Tobago",cap:"西班牙港",pop:"140萬",flag:"🇹🇹",a:"🦜",an:"鸚鵡",f:"🍚",fn:"米飯",cont:"Americas",
+    facts:["鋼鼓（Steel Pan）是在千里達發明的，是 20 世紀唯一發明的全新樂器！",
+           "千里達的瀝青湖是世界上最大的天然瀝青礦，面積達 40 公頃！",
+           "卡利普索音樂和索卡音樂都起源於千里達！",
+           "千里達及托巴哥是全球人均石油財富最高的加勒比國家！"]},
+
+  // ── AFRICA ────────────────────────────────────────
+  EGY:{name:"埃及",e:"Egypt",cap:"開羅",pop:"1.07億",flag:"🇪🇬",a:"🐫",an:"駱駝",f:"🫓",fn:"皮塔餅",cont:"Africa",
+    facts:["吉薩大金字塔建於 4,500 年前，用了 230 萬塊巨石，是古代七大奇蹟中唯一保存至今的！",
+           "古埃及是最早發明書寫文字（象形文字）的文明之一！",
+           "尼羅河是全球最長的河流，流過埃及孕育了人類最早的農業文明！",
+           "貓咪在古埃及是神聖的動物，傷害貓咪可能被判死刑！"]},
+  NGA:{name:"奈及利亞",e:"Nigeria",cap:"阿布加",pop:"2.18億",flag:"🇳🇬",a:"🦅",an:"老鷹",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["奈及利亞是非洲人口最多的國家，有超過 250 種不同的民族！",
+           "奈及利亞的諾萊塢（Nollywood）是全球第二大電影產業，每年產出超過 2,500 部電影！",
+           "奈及利亞有超過 500 種語言！豪薩語、約魯巴語和伊博語是最主要的！",
+           "奈及利亞每年的石油收入佔政府收入的 80%！"]},
+  ZAF:{name:"南非",e:"South Africa",cap:"開普敦",pop:"5,990萬",flag:"🇿🇦",a:"🦏",an:"犀牛",f:"🥩",fn:"烤肉",cont:"Africa",
+    facts:["南非有三個首都：行政首都比勒陀利亞、立法首都開普敦、司法首都布隆方丹！",
+           "世界上已知最大的鑽石「卡利南鑽石」（3,106 克拉）在南非被發現！",
+           "南非是唯一一個自願放棄核武器的非洲國家！",
+           "南非的大草原是觀看「大五動物」（獅子、豹、犀牛、大象、野牛）的最佳地點！"]},
+  ETH:{name:"衣索比亞",e:"Ethiopia",cap:"阿迪斯阿貝巴",pop:"1.26億",flag:"🇪🇹",a:"🦁",an:"獅子",f:"☕",fn:"咖啡",cont:"Africa",
+    facts:["咖啡起源於衣索比亞！相傳牧羊人卡爾迪發現山羊吃了咖啡豆後精力旺盛！",
+           "衣索比亞是非洲唯一沒有被歐洲殖民的國家（除了 5 年義大利短暫佔領）！",
+           "阿迪斯阿貝巴是非洲聯盟的總部，是非洲政治中心之一！",
+           "衣索比亞人使用自己獨特的日曆，比公曆晚了 7-8 年！"]},
+  KEN:{name:"肯亞",e:"Kenya",cap:"奈洛比",pop:"5,400萬",flag:"🇰🇪",a:"🦒",an:"長頸鹿",f:"🍲",fn:"烤肉",cont:"Africa",
+    facts:["肯亞是全球最佳長跑運動員的搖籃，衣索比亞和肯亞包攬了馬拉松世界紀錄！",
+           "馬賽馬拉是世界上最著名的野生動物保護區，每年有超過 100 萬頭角馬遷徙！",
+           "肯亞是全球最大的紅茶出口國之一！",
+           "人類祖先的化石在肯亞被大量發現，肯亞被稱為「人類搖籃」！"]},
+  TZA:{name:"坦尚尼亞",e:"Tanzania",cap:"三蘭港",pop:"6,300萬",flag:"🇹🇿",a:"🦒",an:"長頸鹿",f:"🍲",fn:"烤肉",cont:"Africa",
+    facts:["吉力馬札羅山是非洲最高峰，海拔 5,895 公尺，山頂終年積雪！",
+           "塞倫蓋提國家公園是全球最著名的野生動物棲息地，有超過 200 萬頭動物！",
+           "尚吉巴島是全球最大的丁香出口地，也是非洲最重要的海洋保護區之一！",
+           "人類最古老的化石之一在坦尚尼亞的奧都威峽谷被發現！"]},
+  DZA:{name:"阿爾及利亞",e:"Algeria",cap:"阿爾及爾",pop:"4,560萬",flag:"🇩🇿",a:"🐫",an:"駱駝",f:"🫕",fn:"蒸粗麥",cont:"Africa",
+    facts:["阿爾及利亞是非洲最大的國家，其中 90% 的土地是撒哈拉沙漠！",
+           "阿爾及利亞的撒哈拉沙漠地下埋有豐富的天然氣資源，是全球主要出口國！",
+           "阿爾及利亞的阿哈加爾山脈有世界上最古老的岩畫，已有 12,000 年歷史！",
+           "阿爾及利亞是全球第十大天然氣生產國！"]},
+  SDN:{name:"蘇丹",e:"Sudan",cap:"喀土木",pop:"4,500萬",flag:"🇸🇩",a:"🐪",an:"駱駝",f:"🫓",fn:"烤餅",cont:"Africa",
+    facts:["蘇丹的金字塔數量其實比埃及還多！努比亞金字塔有超過 200 座！",
+           "尼羅河的兩條支流——白尼羅河和藍尼羅河——在喀土木匯合！",
+           "蘇丹曾是古代努比亞王國的所在地，擁有超過 3,000 年的文明史！",
+           "蘇丹的梅羅埃金字塔群是世界遺產，建於西元前 300 年！"]},
+  MAR:{name:"摩洛哥",e:"Morocco",cap:"拉巴特",pop:"3,720萬",flag:"🇲🇦",a:"🐫",an:"駱駝",f:"🫕",fn:"蒸粗麥",cont:"Africa",
+    facts:["非斯的舊城是世界上最大的無機動車城市，街道錯綜複雜如迷宮！",
+           "摩洛哥是阿根廷之後全球最大的堅果（香料腰果）生產國！",
+           "摩洛哥的馬拉喀什是最受歡迎的非洲旅遊城市之一！",
+           "馬洛哥的撒哈拉沙漠部分擁有全球最壯觀的沙丘景觀！"]},
+  MOZ:{name:"莫三比克",e:"Mozambique",cap:"馬布多",pop:"3,200萬",flag:"🇲🇿",a:"🦁",an:"獅子",f:"🍤",fn:"海鮮",cont:"Africa",
+    facts:["莫三比克的國旗上有 AK-47 步槍的圖案，是世界上唯一這樣的國旗！",
+           "莫三比克是全球最大的腰果生產國之一！",
+           "莫三比克海峽把非洲大陸和馬達加斯加島分開！",
+           "莫三比克的珊瑚礁是印度洋中最豐富的生態系統之一！"]},
+  GHA:{name:"加納",e:"Ghana",cap:"阿克拉",pop:"3,200萬",flag:"🇬🇭",a:"🦅",an:"老鷹",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["加納是撒哈拉沙漠以南非洲中最穩定的民主國家之一！",
+           "加納是全球第二大可可豆出口國，巧克力的主要原料來自這裡！",
+           "加納的阿散蒂王國曾是西非最強大的帝國之一！",
+           "加納是非洲大陸第一個從歐洲殖民統治下獨立的撒哈拉以南非洲國家（1957年）！"]},
+  MDG:{name:"馬達加斯加",e:"Madagascar",cap:"塔那那利佛",pop:"2,800萬",flag:"🇲🇬",a:"🦁",an:"狐猴",f:"🍚",fn:"米飯",cont:"Africa",
+    facts:["馬達加斯加島的 80% 動植物物種在世界其他地方找不到，是「進化的奇蹟」！",
+           "狐猴只生活在馬達加斯加，島上有超過 100 種不同的狐猴！",
+           "馬達加斯加是世界第四大島嶼，在非洲東海岸！",
+           "電影《馬達加斯加》就是以這個神奇的島嶼命名的！"]},
+  CMR:{name:"喀麥隆",e:"Cameroon",cap:"雅溫得",pop:"2,750萬",flag:"🇨🇲",a:"🦍",an:"大猩猩",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["喀麥隆被稱為「非洲的縮影」，因為它幾乎包含了非洲所有的氣候和地貌！",
+           "喀麥隆山是西非最高的山，海拔 4,095 公尺！",
+           "喀麥隆是西非最大的可可豆生產國之一！",
+           "喀麥隆在 1990 年世界盃上擊敗阿根廷，震驚了整個世界！"]},
+  CIV:{name:"象牙海岸",e:"Côte d'Ivoire",cap:"雅穆蘇克羅",pop:"2,700萬",flag:"🇨🇮",a:"🐘",an:"大象",f:"🍌",fn:"燉湯",cont:"Africa",
+    facts:["象牙海岸是全球最大的可可豆出口國，佔全球產量的 40%！",
+           "象牙海岸的雅穆蘇克羅大教堂是世界上最大的天主教教堂之一，比梵蒂岡聖彼得大教堂還大！",
+           "足球巨星德羅巴（Didier Drogba）是象牙海岸的國家英雄！",
+           "象牙海岸是西非最大的經濟體之一！"]},
+  NER:{name:"尼日",e:"Niger",cap:"尼阿美",pop:"2,400萬",flag:"🇳🇪",a:"🐫",an:"駱駝",f:"🫓",fn:"小米飯",cont:"Africa",
+    facts:["尼日是全球第四大鈾礦生產國，而且是撒哈拉沙漠覆蓋最多的非洲國家！",
+           "尼日的空氣湖（Air Mountains）地區是撒哈拉中最重要的綠洲之一！",
+           "尼日是人口增長率最快的國家之一！",
+           "史前岩畫在尼日的撒哈拉沙漠中保存了數千年！"]},
+  MLI:{name:"馬利",e:"Mali",cap:"巴馬科",pop:"2,200萬",flag:"🇲🇱",a:"🦒",an:"長頸鹿",f:"🍚",fn:"米飯",cont:"Africa",
+    facts:["廷巴克圖曾是撒哈拉貿易路線上最重要的城市，也是 15 世紀的學術中心！",
+           "馬利曾是非洲最富有的帝國之一，曼薩·穆薩是史上最富有的人！",
+           "廷巴克圖圖書館保存了超過 70 萬冊珍貴的中世紀手抄本！",
+           "馬利是全球最大的金礦生產國之一！"]},
+  SEN:{name:"塞內加爾",e:"Senegal",cap:"達卡",pop:"1,670萬",flag:"🇸🇳",a:"🦁",an:"獅子",f:"🍚",fn:"米飯",cont:"Africa",
+    facts:["達喀爾汽車拉力賽（曾是世界最著名的越野拉力賽）以塞內加爾首都命名！",
+           "塞內加爾是西非最穩定的民主國家之一！",
+           "塞內加爾的粉紅湖（雷特巴湖）因微生物而呈現粉紅色！",
+           "非洲大陸最西端的佛得角就在塞內加爾境內！"]},
+
+  AGO:{name:"安哥拉",e:"Angola",cap:"羅安達",pop:"3,500萬",flag:"🇦🇴",a:"🦅",an:"老鷹",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["安哥拉是非洲第二大石油生產國，石油收入佔政府收入的 90%！",
+           "安哥拉有非洲最豐富的鑽石礦床之一！",
+           "羅安達是世界上生活費最貴的城市之一！",
+           "安哥拉有長達 5,600 公里的大西洋海岸線！"]},
+  ZMB:{name:"尚比亞",e:"Zambia",cap:"盧薩卡",pop:"1,960萬",flag:"🇿🇲",a:"🦁",an:"獅子",f:"🍲",fn:"玉米糊",cont:"Africa",
+    facts:["維多利亞瀑布位於尚比亞和辛巴威邊境，被稱為「雷霆翻滾」，是世界上最大的瀑布之一！",
+           "尚比亞是世界第二大銅礦出口國！",
+           "尚比亞的薩溫比蘭奇是非洲最大的陸地遷徙動物群之一！",
+           "維多利亞瀑布的水霧在 50 公里外都能看到！"]},
+  ZWE:{name:"辛巴威",e:"Zimbabwe",cap:"哈拉雷",pop:"1,600萬",flag:"🇿🇼",a:"🦒",an:"長頸鹿",f:"🍲",fn:"玉米糊",cont:"Africa",
+    facts:["大辛巴威石城建於 11-15 世紀，沒有使用任何砂漿！是非洲最大的石造建築之一！",
+           "辛巴威曾有全球最嚴重的通貨膨脹（2008年），發行過面額 100 兆的鈔票！",
+           "維多利亞瀑布是辛巴威和尚比亞共同擁有的自然奇觀！",
+           "辛巴威的馬托博丘陵有世界上最高密度的岩畫遺址！"]},
+  TCD:{name:"查德",e:"Chad",cap:"恩加美納",pop:"1,720萬",flag:"🇹🇩",a:"🐫",an:"駱駝",f:"🫓",fn:"小米飯",cont:"Africa",
+    facts:["查德湖曾是世界第六大湖，但因氣候變化和過度取水已縮小了 90%！",
+           "查德是世界上最不發達的國家之一，同時也是世界上最大的陸地鎖國之一！",
+           "查德是撒哈拉沙漠和熱帶非洲草原之間的過渡地帶！",
+           "查德的埃內迪高原有壯觀的沙漠地貌，被稱為「非洲的阿拉伯半島」！"]},
+  CAF:{name:"中非共和國",e:"Central African Republic",cap:"班吉",pop:"490萬",flag:"🇨🇫",a:"🦁",an:"獅子",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["中非共和國擁有非洲最豐富的鑽石礦床之一！",
+           "中非共和國的雨林是大猩猩和黑猩猩的重要棲息地！",
+           "中非是世界上最不發達的國家之一！",
+           "桑加河三國公園（中非、喀麥隆、剛果）是世界遺產！"]},
+  COD:{name:"剛果民主共和國",e:"DR Congo",cap:"金夏沙",pop:"1.0億",flag:"🇨🇩",a:"🦍",an:"大猩猩",f:"🍌",fn:"香蕉",cont:"Africa",
+    facts:["剛果雨林是地球第二大熱帶雨林（僅次於亞馬遜），被稱為「地球的第二個肺」！",
+           "剛果河是世界上第二深的河流，最深達 220 公尺！",
+           "濱危的山地大猩猩（Mountain Gorilla）就生活在剛果的火山叢林中！",
+           "剛果擁有非洲最豐富的鈷礦資源，全球 70% 的鈷來自這裡（智慧型手機電池原料）！"]},
+  COG:{name:"剛果共和國",e:"Republic of Congo",cap:"布拉薩維爾",pop:"590萬",flag:"🇨🇬",a:"🦍",an:"大猩猩",f:"🍌",fn:"香蕉",cont:"Africa",
+    facts:["剛果共和國（首都布拉薩維爾）與剛果民主共和國（首都金夏沙）隔剛果河相望，是世界上兩個首都距離最近的鄰國！",
+           "剛果的馬永貝雨林是非洲生物多樣性最豐富的地區之一！",
+           "剛果擁有豐富的石油資源，是非洲主要產油國之一！",
+           "剛果的波托波托畫作是非洲最著名的藝術風格之一！"]},
+  GAB:{name:"加彭",e:"Gabon",cap:"自由市",pop:"230萬",flag:"🇬🇦",a:"🐘",an:"大象",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["加彭 88% 的國土是熱帶雨林，是非洲森林覆蓋率最高的國家之一！",
+           "加彭有非洲最大的大象群之一，大象在海灘上衝浪的奇景可在這裡看到！",
+           "加彭是非洲人均 GDP 最高的國家之一，因豐富的石油資源！",
+           "加彭的羅佩國家公園被稱為非洲的伊甸園！"]},
+  GNQ:{name:"赤道幾內亞",e:"Equatorial Guinea",cap:"馬拉博",pop:"145萬",flag:"🇬🇶",a:"🦜",an:"鸚鵡",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["赤道幾內亞是非洲唯一以西班牙語為官方語言的國家！",
+           "赤道幾內亞雖然小，但是非洲人均石油收入最高的國家之一！",
+           "比奧科島上的大火山是赤道幾內亞的象徵！",
+           "赤道幾內亞是非洲人口最少的國家之一！"]},
+  NAM:{name:"納米比亞",e:"Namibia",cap:"溫得和克",pop:"260萬",flag:"🇳🇦",a:"🦁",an:"獅子",f:"🥩",fn:"烤肉",cont:"Africa",
+    facts:["納米比沙漠（Namib Desert）是世界最古老的沙漠，已有 5,500 萬年歷史！",
+           "納米比亞的索蘇斯弗雷（Sossusvlei）有世界上最高的沙丘，高達 325 公尺！",
+           "納米比亞是非洲人口密度最低的國家之一！",
+           "納米比亞的海豹角有超過 20 萬隻海豹聚集！"]},
+  BWA:{name:"波扎那",e:"Botswana",cap:"嘉伯隆里",pop:"270萬",flag:"🇧🇼",a:"🦁",an:"獅子",f:"🥩",fn:"烤肉",cont:"Africa",
+    facts:["波扎那是非洲的成功故事，從世界上最貧窮的國家之一發展為中等收入國家！",
+           "波扎那擁有世界上人均最多的鑽石，佔全球鑽石產量的 25%！",
+           "奧卡萬戈三角洲是世界上最大的內陸三角洲，每年吸引數以百萬計的野生動物！",
+           "波扎那是非洲保護野生動物最成功的國家之一！"]},
+  SSD:{name:"南蘇丹",e:"South Sudan",cap:"朱巴",pop:"1,100萬",flag:"🇸🇸",a:"🦒",an:"長頸鹿",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["南蘇丹是世界上最年輕的國家，2011 年才正式建國！",
+           "南蘇丹有非洲最大的濕地——蘇德濕地，面積達 30,000 平方公里！",
+           "南蘇丹有非洲最大的羚羊遷徙群，每年有超過 100 萬頭動物遷徙！",
+           "南蘇丹擁有豐富的石油資源，但長期的衝突阻礙了發展！"]},
+  RWA:{name:"盧安達",e:"Rwanda",cap:"吉佳利",pop:"1,340萬",flag:"🇷🇼",a:"🦍",an:"大猩猩",f:"🍌",fn:"香蕉",cont:"Africa",
+    facts:["盧安達從 1994 年種族滅絕的廢墟中重建，現在是非洲發展最快的國家之一！",
+           "盧安達是世界上女性國會議員比例最高的國家，超過 60%！",
+           "盧安達是非洲最乾淨的城市之一，每個月的最後一個週六是全國大掃除日！",
+           "瀕危的山地大猩猩在盧安達的火山國家公園是最大的保護區！"]},
+  UGA:{name:"烏干達",e:"Uganda",cap:"坎帕拉",pop:"4,800萬",flag:"🇺🇬",a:"🦍",an:"大猩猩",f:"🍌",fn:"香蕉",cont:"Africa",
+    facts:["烏干達被稱為「非洲的珍珠」，擁有最豐富的鳥類多樣性！",
+           "尼羅河的源頭——維多利亞湖出口——就在烏干達！",
+           "烏干達有非洲最多的山地大猩猩（約佔全球一半）！",
+           "烏干達的人口年齡中位數是全球最年輕的之一，超過一半人口在 15 歲以下！"]},
+
+  ERI:{name:"厄立特里亞",e:"Eritrea",cap:"阿斯馬拉",pop:"350萬",flag:"🇪🇷",a:"🐫",an:"駱駝",f:"🫓",fn:"烤餅",cont:"Africa",
+    facts:["厄立特里亞是世界上新聞自由度最低的國家之一！",
+           "厄立特里亞的阿斯馬拉保存了許多義大利法西斯時代的建築，是世界遺產！",
+           "厄立特里亞的海岸線長達 2,234 公里，珊瑚礁是世界上保存最完整的之一！",
+           "厄立特里亞是 1993 年從衣索比亞獨立出來的，後經公投確認！"]},
+  DJI:{name:"吉布地",e:"Djibouti",cap:"吉布地市",pop:"100萬",flag:"🇩🇯",a:"🐫",an:"駱駝",f:"🍚",fn:"米食",cont:"Africa",
+    facts:["吉布地的亞薩爾湖是世界上最熱、最低、含鹽量最高的湖之一！",
+           "吉布地擁有非洲之角最重要的深水港，是全球海上貿易的樞紐！",
+           "中國在吉布地設有非洲唯一的海外軍事基地！",
+           "吉布地是觀看鯨鯊（Whale Shark）的最佳地點之一！"]},
+  SOM:{name:"索馬利亞",e:"Somalia",cap:"摩加迪休",pop:"1,730萬",flag:"🇸🇴",a:"🐪",an:"駱駝",f:"🍚",fn:"米食",cont:"Africa",
+    facts:["索馬利亞有非洲最長的海岸線，長達 3,333 公里！",
+           "索馬利亞的古國蓬特（Land of Punt）是古埃及人尋找香料和黃金的神秘之地！",
+           "索馬利亞的骨牌效應（Domino Theory）在冷戰中扮演了重要角色！",
+           "索馬利亞蘭是索馬利亞北部的自治地區，相對穩定且和平！"]},
+  TUN:{name:"突尼西亞",e:"Tunisia",cap:"突尼斯",pop:"1,200萬",flag:"🇹🇳",a:"🐫",an:"駱駝",f:"🫕",fn:"蒸粗麥",cont:"Africa",
+    facts:["電影《星際大戰》中塔圖因星球的取景地就在突尼西亞的撒哈拉沙漠！",
+           "迦太基古城遺址就在突尼西亞，曾是古羅馬最強大的對手！",
+           "突尼西亞是北非第一個在「阿拉伯之春」後成功轉型為民主國家的國家！",
+           "突尼西亞是全球最大的橄欖油出口國之一！"]},
+  LBY:{name:"利比亞",e:"Libya",cap:"的黎波里",pop:"680萬",flag:"🇱🇾",a:"🐫",an:"駱駝",f:"🫓",fn:"椰棗",cont:"Africa",
+    facts:["利比亞 90% 的土地是沙漠，是非洲最大的石油儲量國之一！",
+           "利比亞的撒布拉塔古城有保存最好的羅馬劇場之一！",
+           "利比亞的費贊地區有世界上最豐富的史前岩畫！",
+           "利比亞的石油收入曾讓它成為非洲人均收入最高的國家之一！"]},
+  MRT:{name:"茅利塔尼亞",e:"Mauritania",cap:"努瓦克肖特",pop:"440萬",flag:"🇲🇷",a:"🐫",an:"駱駝",f:"🍚",fn:"米食",cont:"Africa",
+    facts:["茅利塔尼亞是非洲最後一個廢除奴隸制的國家（2007 年才正式入罪）！",
+           "茅利塔尼亞的班迪亞加拉懸崖是多貢人的家園，擁有獨特的崖居建築！",
+           "茅利塔尼亞有非洲最豐富的漁業資源之一！",
+           "茅利塔尼亞 75% 的土地是撒哈拉沙漠！"]},
+  BEN:{name:"貝南",e:"Benin",cap:"波多諾伏",pop:"1,300萬",flag:"🇧🇯",a:"🦁",an:"獅子",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["貝南（Benin Kingdom）是 15-19 世紀西非最強大的王國之一！",
+           "伏都教（Voodoo）起源於貝南，現在仍是貝南的官方宗教之一！",
+           "貝南古王國的銅藝術品（貝南銅器）是世界上最精緻的非洲藝術之一！",
+           "貝南是非洲民主轉型最早的國家之一！"]},
+  TGO:{name:"多哥",e:"Togo",cap:"洛美",pop:"860萬",flag:"🇹🇬",a:"🦅",an:"老鷹",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["多哥有非洲最大的巫毒市場（洛美市場），販售各種魔法用品！",
+           "多哥的卡拉塔式摔跤是當地傳統運動，源自數百年前！",
+           "多哥是西非最小的國家之一，但海岸線沿岸有美麗的棕櫚樹！",
+           "多哥的磷酸鹽礦是全球最重要的之一！"]},
+  GIN:{name:"幾內亞",e:"Guinea",cap:"柯那克里",pop:"1,300萬",flag:"🇬🇳",a:"🦁",an:"獅子",f:"🍚",fn:"米飯",cont:"Africa",
+    facts:["幾內亞是全球最大的鋁土礦（鋁的原料）儲量國，佔全球三分之一！",
+           "幾內亞的富塔賈隆高原是西非三條大河的源頭——尼日河、塞內加爾河、岡比亞河！",
+           "幾內亞的奈阿蘭達瀑布是西非最壯觀的瀑布之一！",
+           "幾內亞人的手鼓（Djembe）是非洲音樂中最重要的打擊樂器！"]},
+  SLE:{name:"獅子山",e:"Sierra Leone",cap:"自由鎮",pop:"840萬",flag:"🇸🇱",a:"🦁",an:"獅子",f:"🍚",fn:"米飯",cont:"Africa",
+    facts:["獅子山的自由鎮是西非最古老的民主城市之一，由解放的黑奴建立！",
+           "電影《血鑽石》的故事就發生在獅子山！",
+           "獅子山是全球最大的鑽石之一（「和平之石」726克拉）的出產地！",
+           "獅子山現在正從血腥的內戰中快速重建！"]},
+  LBR:{name:"賴比瑞亞",e:"Liberia",cap:"蒙羅維亞",pop:"540萬",flag:"🇱🇷",a:"🦅",an:"老鷹",f:"🍚",fn:"米飯",cont:"Africa",
+    facts:["賴比瑞亞是非洲最古老的共和國，1847 年由美國解放的黑奴建立！",
+           "賴比瑞亞的國旗和美國國旗很像，都有星星和條紋！",
+           "賴比瑞亞是全球最大的船旗國之一，許多外國船隻在此掛旗！",
+           "賴比瑞亞的熱帶雨林是黑猩猩和侏儒河馬的重要棲息地！"]},
+  GNB:{name:"幾內亞比索",e:"Guinea-Bissau",cap:"比索",pop:"210萬",flag:"🇬🇼",a:"🦜",an:"鸚鵡",f:"🍚",fn:"米飯",cont:"Africa",
+    facts:["幾內亞比索的比加戈斯群島有超過 80 個島嶼，是重要的海龜產卵地！",
+           "幾內亞比索是全球最不穩定的國家之一，發生過多次政變！",
+           "幾內亞比索是全球最大的腰果出口國之一！",
+           "比加戈斯群島的生物多樣性是非洲大西洋海岸最豐富的！"]},
+  GMB:{name:"甘比亞",e:"Gambia",cap:"班竹爾",pop:"250萬",flag:"🇬🇲",a:"🐊",an:"鱷魚",f:"🍚",fn:"米飯",cont:"Africa",
+    facts:["甘比亞是非洲大陸最小的國家，像一條舌頭插入塞內加爾境內！",
+           "甘比亞河從東到西流過整個國家，是國家的命脈！",
+           "甘比亞是西非鳥類觀賞的天堂，每年冬天有超過 500 種鳥類！",
+           "《根》（Roots）的作者亞歷克斯·哈利的祖先就來自甘比亞！"]},
+  BFA:{name:"布吉納法索",e:"Burkina Faso",cap:"瓦加杜古",pop:"2,200萬",flag:"🇧🇫",a:"🦁",an:"獅子",f:"🍲",fn:"燉湯",cont:"Africa",
+    facts:["布吉納法索的名字意思是「正直者的土地」！",
+           "布吉納法索是西非最重要的棉花生產國！",
+           "布吉納法索有非洲保存最完好的部落文化和傳統舞蹈之一！",
+           "布吉納法索的電影業（Fespaco 電影節）是非洲最重要的電影節！"]},
+  MWI:{name:"馬拉威",e:"Malawi",cap:"里朗威",pop:"2,000萬",flag:"🇲🇼",a:"🦁",an:"獅子",f:"🍲",fn:"玉米糊",cont:"Africa",
+    facts:["馬拉威湖是世界上最多魚類種類的湖泊之一，有超過 1,000 種魚！",
+           "馬拉威被稱為「非洲的溫暖心臟」，人民以友善好客聞名！",
+           "馬拉威是非洲最貧窮的國家之一，但幸福指數相對較高！",
+           "馬拉威湖是非洲第三大湖，佔國土面積的 20%！"]},
+  LSO:{name:"賴索托",e:"Lesotho",cap:"馬塞魯",pop:"220萬",flag:"🇱🇸",a:"🐑",an:"綿羊",f:"🥩",fn:"烤肉",cont:"Africa",
+    facts:["賴索托是世界上少數幾個完全被另一個國家包圍的國家（被南非包圍）！",
+           "賴索托是世界上海拔最高的國家，全國最低點也超過 1,400 公尺！",
+           "賴索托被稱為「天空之王國」（Kingdom in the Sky）！",
+           "賴索托是世界上愛滋病感染率最高的國家之一！"]},
+  SWZ:{name:"史瓦帝尼",e:"Eswatini",cap:"墨巴本",pop:"120萬",flag:"🇸🇿",a:"🦁",an:"獅子",f:"🥩",fn:"烤肉",cont:"Africa",
+    facts:["史瓦帝尼（舊稱史瓦濟蘭）是非洲最後一個絕對君主制國家之一！",
+           "史瓦帝尼的因瓦拉節（Incwala）是非洲最神聖的儀式之一！",
+           "蘆葦舞（Reed Dance）是每年最大的慶典，數千名少女身著傳統服飾起舞！",
+           "史瓦帝尼是世界上愛滋病感染率最高的國家之一！"]},
+  BDI:{name:"蒲隆地",e:"Burundi",cap:"吉特加",pop:"1,230萬",flag:"🇧🇮",a:"🦁",an:"獅子",f:"🍌",fn:"香蕉",cont:"Africa",
+    facts:["蒲隆地是非洲人口密度最高的國家之一！",
+           "坦噶尼喀湖是全球最深的湖之一（1,470公尺），蒲隆地就位於湖邊！",
+           "蒲隆地是全球最貧窮的國家之一，人均 GDP 極低！",
+           "蒲隆地的鼓文化（Ingoma）被列為人類非物質文化遗产！"]},
+  COM:{name:"葛摩",e:"Comoros",cap:"莫羅尼",pop:"90萬",flag:"🇰🇲",a:"🦜",an:"鸚鵡",f:"🍚",fn:"香料飯",cont:"Africa",
+    facts:["葛摩是印度洋上的小島群，由三個主島組成！",
+           "葛摩生產全球 80% 的依蘭依蘭香精油，是最重要的香水原料之一！",
+           "葛摩是世界上政變次數最多的國家之一！",
+           "腔棘魚（Coelacanth）是 4 億年前的活化石，在葛摩附近海域被發現！"]},
+  MUS:{name:"模里西斯",e:"Mauritius",cap:"路易港",pop:"130萬",flag:"🇲🇺",a:"🐦",an:"鳥",f:"🍚",fn:"咖哩",cont:"Africa",
+    facts:["已滅絕的渡渡鳥（Dodo）曾生活在模里西斯，1681 年完全消失！",
+           "模里西斯是非洲人均 GDP 最高的國家之一！",
+           "模里西斯是達爾文進化論的重要研究地點之一！",
+           "模里西斯的藍灣珊瑚礁是印度洋中最美麗的珊瑚礁之一！"]},
+  STP:{name:"聖多美普林西比",e:"São Tomé & Príncipe",cap:"聖多美",pop:"22萬",flag:"🇸🇹",a:"🦜",an:"鸚鵡",f:"🍫",fn:"可可",cont:"Africa",
+    facts:["聖多美普林西比是非洲最小的國家之一，由兩個島嶼組成！",
+           "這裡是世界上第一個種植可可豆的非洲國家！",
+           "聖多美普林西比的熱帶雨林有非洲鳥類密度最高的地區之一！",
+           "這裡被稱為「非洲的伊甸園」，是美麗的島嶼旅遊目的地！"]},
+
+  CPV:{name:"佛得角",e:"Cape Verde",cap:"培亞",pop:"56萬",flag:"🇨🇻",a:"🐢",an:"海龜",f:"🐟",fn:"魚",cont:"Africa",
+    facts:["佛得角是大西洋中的島嶼群，由 10 個主要島嶼組成！",
+           "佛得角是非洲最穩定的民主國家之一，自 1991 年民主轉型以來從未發生政變！",
+           "佛得角的莫爾納（Morna）音樂是表達思鄉之情的特有音樂風格！",
+           "佛得角是重要的海龜保護基地，賴格托斯海龜在此產卵！"]},
+
+
+  // ── OCEANIA ───────────────────────────────────────
+  AUS:{name:"澳洲",e:"Australia",cap:"坎培拉",pop:"2,600萬",flag:"🇦🇺",a:"🦘",an:"袋鼠",f:"🦞",fn:"龍蝦",cont:"Oceania",
+    facts:["澳洲是唯一獨占整個大陸的國家！袋鼠比人口多，約有 5,000 萬隻！",
+           "澳洲大堡礁是世界上最大的珊瑚礁系統，從太空中都能看到！",
+           "澳洲的艾爾斯岩（烏魯魯）對原住民來說是神聖的地方，已有 5 億年歷史！",
+           "澳洲擁有世界上最多的致命毒蛇和毒蜘蛛品種！"]},
+  NZL:{name:"紐西蘭",e:"New Zealand",cap:"威靈頓",pop:"516萬",flag:"🇳🇿",a:"🥝",an:"奇異鳥",f:"🍖",fn:"烤肉",cont:"Oceania",
+    facts:["《魔戒》和《哈比人》的拍攝地就在紐西蘭，每年吸引大量影迷朝聖！",
+           "奇異鳥（Kiwi）是紐西蘭的國鳥，翅膀退化了不會飛，而且夜行性！",
+           "紐西蘭是全球最早給女性投票權的國家（1893年）！",
+           "紐西蘭的毛利族是世界上保存文化最完整的原住民族之一！"]},
+  PNG:{name:"巴布亞紐幾內亞",e:"Papua New Guinea",cap:"莫士比港",pop:"990萬",flag:"🇵🇬",a:"🦜",an:"天堂鳥",f:"🍌",fn:"香蕉",cont:"Oceania",
+    facts:["巴布亞紐幾內亞擁有全球最多的語言種類，超過 840 種語言！",
+           "極樂鳥（Bird of Paradise）是巴布亞紐幾內亞的國鳥，也是世界上最美麗的鳥之一！",
+           "巴布亞紐幾內亞的高地族群直到 20 世紀才與外界接觸！",
+           "巴布亞紐幾內亞的珊瑚礁是世界上保存最完好的海洋生態系統之一！"]},
+  FJI:{name:"斐濟",e:"Fiji",cap:"蘇瓦",pop:"92萬",flag:"🇫🇯",a:"🐢",an:"海龜",f:"🐟",fn:"魚",cont:"Oceania",
+    facts:["斐濟是世界上最快樂的國家之一，被稱為「天堂群島」！",
+           "斐濟有超過 300 個島嶼，水是全球最清澈的之一！",
+           "斐濟橄欖球隊是奧運七人制橄欖球的霸主！",
+           "斐濟的傳統火舞（Firewalking）已有超過 500 年歷史！"]},
+  SLB:{name:"所羅門群島",e:"Solomon Islands",cap:"荷尼阿拉",pop:"72萬",flag:"🇸🇧",a:"🐢",an:"海龜",f:"🐟",fn:"魚",cont:"Oceania",
+    facts:["所羅門群島有近 1,000 個島嶼，二戰期間是太平洋最激烈的戰場之一！",
+           "瓜達康納爾島是二戰最著名的戰役發生地！",
+           "所羅門群島的珊瑚礁是世界上最原始的之一！",
+           "所羅門群島的語言多樣性在大洋洲僅次於巴布亞紐幾內亞！"]},
+  VUT:{name:"瓦努阿圖",e:"Vanuatu",cap:"維拉港",pop:"33萬",flag:"🇻🇺",a:"🦜",an:"鸚鵡",f:"🍌",fn:"香蕉",cont:"Oceania",
+    facts:["瓦努阿圖的納哥爾活火山是世界上少數可以近距離觀看的活火山！",
+           "瓦努阿圖是全球幸福指數最高的國家之一！",
+           "高空彈跳（Bungee Jumping）據說靈感來自瓦努阿圖原住民的土地跳（Land Diving）儀式！",
+           "瓦努阿圖擁有超過 100 種不同的語言！"]},
+  WSM:{name:"薩摩亞",e:"Samoa",cap:"阿皮亞",pop:"22萬",flag:"🇼🇸",a:"🐢",an:"海龜",f:"🐟",fn:"魚",cont:"Oceania",
+    facts:["薩摩亞是第一個迎接新年的國家之一，因為它位於國際日期變更線附近！",
+           "薩摩亞人的傳統刺青（Tatau）是世界上最古老的刺青傳統之一，「刺青」這個詞就來自波利尼西亞語！",
+           "作家羅伯特·路易斯·史蒂文森（《金銀島》作者）晚年在薩摩亞定居！",
+           "薩摩亞人以強壯著稱，在美式足球和橄欖球界有很多優秀球員！"]},
+  TON:{name:"東加",e:"Tonga",cap:"努瓜婁發",pop:"10萬",flag:"🇹🇴",a:"🐢",an:"海龜",f:"🐟",fn:"魚",cont:"Oceania",
+    facts:["東加是大洋洲唯一從未被歐洲殖民的國家！",
+           "東加是世界上第一個看到新年日出的國家之一！",
+           "東加的國王歷史上與英國維多利亞女王有特殊的友誼！",
+           "東加人以體型高大、強壯著稱，在橄欖球界非常出色！"]},
+};
+
+// 50 visually distinct, beautiful colors
+const PALETTE = [
+  "#e05c5c","#e07d3a","#e0a92a","#b8d12a","#6dc44e",
+  "#3dba8a","#3bb5c4","#4286c8","#5c64c8","#8558c8",
+  "#b852c8","#c85282","#c83d52","#a33d20","#6e3d20",
+  "#3d6e20","#206e50","#20506e","#20326e","#503d8a",
+  "#8a3d6e","#8a3d3d","#8a6a3d","#6a8a3d","#3d8a6a",
+  "#3d6a8a","#6a3d8a","#c86464","#c88e64","#c8b464",
+  "#a0c864","#64c8a0","#64b4c8","#6480c8","#9064c8",
+  "#c064c8","#c06490","#e8866e","#e8b06e","#e8d06e",
+  "#b4e86e","#6ee8b4","#6ed4e8","#6e90e8","#a06ee8",
+  "#e06ea0","#d44a4a","#d4964a","#d4ca4a","#7ad44a",
+  "#4ad4a8","#4ab0d4","#4a6cd4","#8c4ad4","#d44a8c",
+];
+
+// Map ISO → stable color index
+function isoToColor(iso) {
+  if (!iso) return "#2a4060";
+  let h = 0;
+  for (let i = 0; i < iso.length; i++) h = (h * 37 + iso.charCodeAt(i)) & 0xffffffff;
+  return PALETTE[Math.abs(h) % PALETTE.length];
+}
+
+
+// Numeric ID → ISO  (UN M49 / Natural Earth IDs — no duplicates)
+function getNumToISO() {
+  return {
+    4:"AFG",8:"ALB",12:"DZA",24:"AGO",20:"AND",32:"ARG",36:"AUS",40:"AUT",
+    31:"AZE",44:"BHS",48:"BHR",50:"BGD",56:"BEL",64:"BTN",68:"BOL",70:"BIH",
+    72:"BWA",76:"BRA",100:"BGR",104:"MMR",108:"BDI",112:"BLR",116:"KHM",120:"CMR",
+    124:"CAN",132:"CPV",140:"CAF",144:"LKA",148:"TCD",152:"CHL",156:"CHN",158:"TWN",
+    170:"COL",174:"COM",178:"COG",180:"COD",188:"CRI",191:"HRV",192:"CUB",
+    196:"CYP",203:"CZE",204:"BEN",208:"DNK",214:"DOM",218:"ECU",231:"ETH",
+    232:"ERI",233:"EST",242:"FJI",246:"FIN",250:"FRA",262:"DJI",266:"GAB",
+    268:"GEO",270:"GMB",276:"DEU",288:"GHA",300:"GRC",320:"GTM",324:"GIN",
+    328:"GUY",332:"HTI",340:"HND",348:"HUN",352:"ISL",356:"IND",360:"IDN",
+    364:"IRN",368:"IRQ",372:"IRL",376:"ISR",380:"ITA",388:"JAM",392:"JPN",
+    398:"KAZ",400:"JOR",404:"KEN",408:"PRK",410:"KOR",414:"KWT",417:"KGZ",
+    418:"LAO",422:"LBN",426:"LSO",428:"LVA",430:"LBR",434:"LBY",438:"LIE",
+    440:"LTU",442:"LUX",450:"MDG",454:"MWI",458:"MYS",466:"MLI",470:"MLT",
+    478:"MRT",480:"MUS",484:"MEX",492:"MCO",496:"MNG",498:"MDA",499:"MNE",
+    504:"MAR",508:"MOZ",516:"NAM",524:"NPL",528:"NLD",540:"NCL",548:"VUT",
+    554:"NZL",558:"NIC",562:"NER",566:"NGA",578:"NOR",586:"PAK",591:"PAN",
+    598:"PNG",600:"PRY",604:"PER",608:"PHL",616:"POL",620:"PRT",624:"GNB",
+    626:"TLS",630:"PRI",634:"QAT",642:"ROU",643:"RUS",646:"RWA",674:"SMR",
+    682:"SAU",686:"SEN",688:"SRB",694:"SLE",702:"SGP",703:"SVK",704:"VNM",
+    705:"SVN",706:"SOM",710:"ZAF",716:"ZWE",724:"ESP",728:"SSD",729:"SDN",
+    740:"SUR",748:"SWZ",752:"SWE",756:"CHE",760:"SYR",762:"TJK",764:"THA",
+    768:"TGO",776:"TON",780:"TTO",784:"ARE",788:"TUN",792:"TUR",795:"TKM",
+    800:"UGA",804:"UKR",807:"MKD",818:"EGY",826:"GBR",834:"TZA",840:"USA",
+    854:"BFA",858:"URY",860:"UZB",862:"VEN",882:"WSM",887:"YEM",894:"ZMB",
+    90:"SLB",304:"GRL",384:"CIV",
+  };
+}
+
+
+function getContinent(iso) {
+  const m = {
+    // Asia
+    AFG:"Asia",ARM:"Asia",AZE:"Asia",BGD:"Asia",BHR:"Asia",BTN:"Asia",BRN:"Asia",
+    CHN:"Asia",CYP:"Asia",GEO:"Asia",IDN:"Asia",IND:"Asia",IRN:"Asia",IRQ:"Asia",
+    ISR:"Asia",JOR:"Asia",JPN:"Asia",KAZ:"Asia",KGZ:"Asia",KHM:"Asia",KOR:"Asia",
+    KWT:"Asia",LAO:"Asia",LBN:"Asia",LKA:"Asia",MDV:"Asia",MMR:"Asia",MNG:"Asia",
+    MYS:"Asia",NPL:"Asia",OMN:"Asia",PAK:"Asia",PHL:"Asia",PRK:"Asia",PSE:"Asia",
+    QAT:"Asia",SAU:"Asia",SGP:"Asia",SYR:"Asia",THA:"Asia",TJK:"Asia",TKM:"Asia",
+    TLS:"Asia",TUR:"Asia",TWN:"Asia",ARE:"Asia",UZB:"Asia",VNM:"Asia",YEM:"Asia",
+    // Europe
+    ALB:"Europe",AND:"Europe",AUT:"Europe",BEL:"Europe",BGR:"Europe",BIH:"Europe",
+    BLR:"Europe",CHE:"Europe",CYP:"Europe",CZE:"Europe",DEU:"Europe",DNK:"Europe",
+    ESP:"Europe",EST:"Europe",FIN:"Europe",FRA:"Europe",GBR:"Europe",GRC:"Europe",
+    HRV:"Europe",HUN:"Europe",IRL:"Europe",ISL:"Europe",ITA:"Europe",LIE:"Europe",
+    LTU:"Europe",LUX:"Europe",LVA:"Europe",MCO:"Europe",MDA:"Europe",MKD:"Europe",
+    MLT:"Europe",MNE:"Europe",NLD:"Europe",NOR:"Europe",POL:"Europe",PRT:"Europe",
+    ROU:"Europe",RUS:"Europe",SMR:"Europe",SRB:"Europe",SVK:"Europe",SVN:"Europe",
+    SWE:"Europe",UKR:"Europe",VAT:"Europe",XKX:"Europe",
+    // Americas
+    ARG:"Americas",BHS:"Americas",BLZ:"Americas",BOL:"Americas",BRA:"Americas",
+    CAN:"Americas",CHL:"Americas",COL:"Americas",CRI:"Americas",CUB:"Americas",
+    DOM:"Americas",ECU:"Americas",GRD:"Americas",GTM:"Americas",GUY:"Americas",
+    HND:"Americas",HTI:"Americas",JAM:"Americas",MEX:"Americas",NIC:"Americas",
+    PAN:"Americas",PER:"Americas",PRY:"Americas",SLV:"Americas",SUR:"Americas",
+    TTO:"Americas",URY:"Americas",USA:"Americas",VEN:"Americas",
+    // Africa
+    AGO:"Africa",BDI:"Africa",BEN:"Africa",BFA:"Africa",BWA:"Africa",CAF:"Africa",
+    CIV:"Africa",CMR:"Africa",COD:"Africa",COG:"Africa",COM:"Africa",CPV:"Africa",
+    DJI:"Africa",DZA:"Africa",EGY:"Africa",ERI:"Africa",ETH:"Africa",GAB:"Africa",
+    GHA:"Africa",GIN:"Africa",GMB:"Africa",GNB:"Africa",GNQ:"Africa",KEN:"Africa",
+    LBR:"Africa",LBY:"Africa",LSO:"Africa",MAR:"Africa",MDG:"Africa",MLI:"Africa",
+    MOZ:"Africa",MRT:"Africa",MUS:"Africa",MWI:"Africa",NAM:"Africa",NER:"Africa",
+    NGA:"Africa",RWA:"Africa",SDN:"Africa",SEN:"Africa",SLE:"Africa",SOM:"Africa",
+    SSD:"Africa",STP:"Africa",SWZ:"Africa",TCD:"Africa",TGO:"Africa",TUN:"Africa",
+    TZA:"Africa",UGA:"Africa",ZAF:"Africa",ZMB:"Africa",ZWE:"Africa",
+    // Oceania
+    AUS:"Oceania",FJI:"Oceania",FSM:"Oceania",KIR:"Oceania",MHL:"Oceania",
+    NRU:"Oceania",NZL:"Oceania",PLW:"Oceania",PNG:"Oceania",SLB:"Oceania",
+    TON:"Oceania",TUV:"Oceania",VUT:"Oceania",WSM:"Oceania",
+    // NCL is French territory in Oceania
+    NCL:"Oceania",GRL:"Americas",
+  };
+  return m[iso] || null;
+}
+
+// ═══════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════
+var S = {
+  svg:null, g:null, zoom:null, gpath:null,
+  paths:null, n2i:null,
+  cont:'all', q:'', selISO:null
+};
+
+// ═══════════════════════════════════════════════════
+// FILTER  — called by inline onclick, works any time
+// ═══════════════════════════════════════════════════
+function setF(btn, cont) {
+  document.querySelectorAll('.fbtn').forEach(function(b){ b.classList.remove('on'); });
+  btn.classList.add('on');
+  S.cont = cont;
+  runFilter();
+  closeCard();
+}
+
+function doSearch(v) {
+  S.q = v.trim().toLowerCase();
+  runFilter();
+}
+
+function runFilter() {
+  if (!S.paths) return;
+  var shown = 0, total = 0;
+  S.paths.each(function(d) {
+    total++;
+    var iso  = S.n2i[+d.id];
+    var info = iso ? CD[iso] : null;
+    var cok  = S.cont === 'all' || getContinent(iso) === S.cont;
+    var sok  = true;
+    if (S.q && info) {
+      sok = info.name.indexOf(S.q) >= 0 ||
+            info.e.toLowerCase().indexOf(S.q) >= 0 ||
+            info.cap.indexOf(S.q) >= 0;
+    }
+    d3.select(this).classed('dim', !(cok && sok));
+    if (cok && sok) shown++;
+  });
+  var el = document.getElementById('stats-bar');
+  el.innerHTML =
+    '<div class="stat-chip">顯示 <b>' + shown + '</b> / ' + total + ' 國</div>' +
+    '<div class="stat-chip">收錄 <b>' + Object.keys(CD).length + '</b> 詳細資料</div>';
+}
+
+// ═══════════════════════════════════════════════════
+// COLOR
+// ═══════════════════════════════════════════════════
+function isoColor(iso) {
+  if (!iso) return '#2a4060';
+  var h = 0;
+  for (var i = 0; i < iso.length; i++) h = (h * 37 + iso.charCodeAt(i)) & 0x7fffffff;
+  return PALETTE[h % PALETTE.length];
+}
+
+// ═══════════════════════════════════════════════════
+// TOOLTIP
+// ═══════════════════════════════════════════════════
+var ttEl;
+var CNAMES = {Asia:'亞洲',Europe:'歐洲',Americas:'美洲',Africa:'非洲',Oceania:'大洋洲'};
+
+function chip(icon, label, val) {
+  return '<div class="tc"><span class="ti">' + icon + '</span>' +
+         '<div><div class="tl">' + label + '</div><div class="tv">' + val + '</div></div></div>';
+}
+function showTip(e, iso, info) {
+  if (!ttEl) ttEl = document.getElementById('tt');
+  var col = isoColor(iso);
+  var cnt = CNAMES[getContinent(iso)] || '';
+  ttEl.style.borderColor = col;
+  ttEl.innerHTML =
+    '<div style="display:flex;align-items:center;gap:9px;margin-bottom:8px">' +
+      '<span style="font-size:1.8rem;line-height:1">' + info.flag + '</span>' +
+      '<div><div style="font-size:.98rem;font-weight:900;color:' + col + '">' + info.name + '</div>' +
+      '<div style="font-size:.63rem;opacity:.55;letter-spacing:1px;text-transform:uppercase">' + cnt + '</div></div>' +
+    '</div>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">' +
+      chip('🏛️','首都',info.cap) + chip('👥','人口',info.pop) +
+      chip(info.a,'代表動物',info.an||'') + chip(info.f,'代表美食',info.fn||'') +
+    '</div>' +
+    '<div style="margin-top:6px;font-size:.67rem;color:var(--gold);font-weight:700;text-align:center">' +
+      '⭐ 點擊查看 ' + info.facts.length + ' 個有趣知識！</div>';
+  ttEl.style.display = 'block';
+  posTip(e);
+}
+function posTip(e) {
+  var x = e.clientX, y = e.clientY;
+  ttEl.style.left = (x + 18 + 290 > window.innerWidth  ? x - 298 : x + 18) + 'px';
+  ttEl.style.top  = (y + 18 + 200 > window.innerHeight ? y - 208 : y + 18) + 'px';
+}
+function hideTip() { if (ttEl) ttEl.style.display = 'none'; }
+
+// ═══════════════════════════════════════════════════
+// DETAIL CARD
+// ═══════════════════════════════════════════════════
+function showCard(iso, info) {
+  S.selISO = iso;
+  var col = isoColor(iso);
+  var cnt = CNAMES[getContinent(iso)] || '';
+  var ICONS = ['⭐','🔍','💡','🎯'];
+  var fhtml = info.facts.map(function(f, i) {
+    return '<div class="fi"><div class="fic">' + ICONS[i%4] + '</div><div>' + f + '</div></div>';
+  }).join('');
+  var el = document.getElementById('card');
+  el.innerHTML =
+    '<div class="ci" style="border-color:' + col + '">' +
+      '<div class="cf">' + info.flag + '</div>' +
+      '<div style="flex:1;min-width:180px">' +
+        '<div class="cn" style="color:' + col + '">' + info.name +
+          '<span class="csub">' + info.e + '</span>' +
+          '<span class="cbadge" style="color:' + col + '">' + cnt + '</span>' +
+        '</div>' +
+        '<div class="cst"><span>🏛️ ' + info.cap + '</span><span>👥 ' + info.pop + '</span></div>' +
+        '<div class="facts">' + fhtml + '</div>' +
+      '</div>' +
+      '<div class="icons">' +
+        mkIch(info.a, '代表動物', info.an||'') +
+        mkIch(info.f, '代表美食', info.fn||'') +
+      '</div>' +
+      '<a class="xbtn" href="javascript:void(0)" onclick="closeCard()">✕</a>' +
+    '</div>';
+  el.style.display = 'block';
+  el.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+function mkIch(ico, lb, nm) {
+  return '<div class="ich"><div class="ico">' + ico + '</div>' +
+         '<div class="ilb">' + lb + '</div><div class="inm">' + nm + '</div></div>';
+}
+function closeCard() {
+  S.selISO = null;
+  document.getElementById('card').style.display = 'none';
+  if (S.paths) S.paths.classed('sel', false);
+}
+window.deselect = closeCard;
+
+// ═══════════════════════════════════════════════════
+// ZOOM CONTROLS
+// ═══════════════════════════════════════════════════
+function mzoom(f) { if (S.svg) S.svg.transition().duration(280).call(S.zoom.scaleBy, f); }
+function mreset(){ if (S.svg) S.svg.transition().duration(420).call(S.zoom.transform, d3.zoomIdentity); }
+
+// ═══════════════════════════════════════════════════
+// DOWNLOAD
+// ═══════════════════════════════════════════════════
+function dlHTML() {
+  var b = new Blob([document.documentElement.outerHTML], {type:'text/html'});
+  var u = URL.createObjectURL(b);
+  var a = document.createElement('a');
+  a.href = u; a.download = '世界地圖探險家.html'; a.click();
+  setTimeout(function(){ URL.revokeObjectURL(u); }, 1000);
+}
+
+// ═══════════════════════════════════════════════════
+// MAP INIT  — runs after all scripts loaded
+// ═══════════════════════════════════════════════════
+window.addEventListener('load', function() {
+  // Show mobile banner on small screens
+  if (window.innerWidth < 768) {
+    document.getElementById('mobile-banner').style.display = 'block';
+  }
+
+  S.n2i = getNumToISO();
+  var W = 960, H = 500;
+
+  S.svg = d3.select('#map-svg');
+  S.zoom = d3.zoom()
+    .scaleExtent([0.8, 10])
+    .filter(function(event) {
+      // Only handle wheel, pinch (2+ touches), and mouse drag — NOT single touch
+      if (event.type === 'touchstart') return event.touches.length === 2;
+      if (event.type === 'touchmove')  return event.touches.length === 2;
+      if (event.type === 'touchend')   return false;
+      return !event.ctrlKey && !event.button;
+    })
+    .on('zoom', function(e) { S.g.attr('transform', e.transform); });
+  S.svg.call(S.zoom);
+
+  var proj = d3.geoNaturalEarth1().scale(153).translate([W/2, H/2]);
+  S.gpath = d3.geoPath().projection(proj);
+
+  S.svg.append('rect').attr('width', W).attr('height', H).attr('fill', '#071428');
+  S.g = S.svg.append('g');
+  var grat = d3.geoGraticule()();
+  S.g.append('path').datum(grat).attr('d', S.gpath)
+     .attr('fill','none').attr('stroke','rgba(255,255,255,.04)').attr('stroke-width',.5);
+
+  ttEl = document.getElementById('tt');
+  S.svg.on('mousemove.tt', function(e){ if (ttEl.style.display!=='none') posTip(e); });
+  S.svg.on('click', function(){ closeCard(); hideTip(); });
+
+  d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+    .then(function(topo) {
+      var countries = topojson.feature(topo, topo.objects.countries);
+      S.paths = S.g.selectAll('.country')
+        .data(countries.features).join('path')
+        .attr('class','country')
+        .attr('d', S.gpath)
+        .attr('fill', function(d){ return isoColor(S.n2i[+d.id]); })
+        .on('mousemove', function(e,d){
+          var iso=S.n2i[+d.id]; var info=iso?CD[iso]:null;
+          if(info) showTip(e, iso, info);
+        })
+        .on('mouseleave', hideTip)
+        .on('click', function(e,d){
+          e.stopPropagation();
+          var iso=S.n2i[+d.id]; var info=iso?CD[iso]:null;
+          if(!info) return;
+          if(S.selISO===iso){ closeCard(); return; }
+          S.paths.classed('sel',false);
+          d3.select(this).classed('sel',true);
+          showCard(iso, info); hideTip();
+        });
+      document.getElementById('loading').style.display = 'none';
+      runFilter();
+    })
+    .catch(function(err){
+      document.getElementById('loading').innerHTML =
+        '<p style="color:#ff6b6b;padding:20px;text-align:center">⚠️ 地圖載入失敗，請重新整理。<br/><small style="color:var(--muted)">' + err.message + '</small></p>';
+    });
+});
+</script>
+</body>
+</html>
